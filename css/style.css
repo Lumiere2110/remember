@@ -733,3 +733,12 @@ textarea.text-input { resize: vertical; min-height: 4.5em; line-height: 1.5; }
 .glossary-explain { white-space: pre-wrap; font-size: 0.9rem; margin: 8px 0; }
 .learn-btn { white-space: nowrap; flex-shrink: 0; }
 .learn-btn.on { border-color: var(--correct); color: var(--correct); background: var(--correct-soft, transparent); font-weight: 700; }
+
+/* 表示する用語 */
+.term-view-wrap { margin: 12px 0 16px; }
+.term-view-summary { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+.term-view { display: grid; gap: 14px; margin-top: 10px; }
+.term-view .field { margin: 0; }
+.glossary-selects { margin-top: 10px; }
+.glossary-detail .field-label { display: block; margin-top: 8px; }
+.glossary-play { margin-top: 10px; }

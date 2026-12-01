@@ -201,6 +201,11 @@
   const isEditableTag = (tag) => !BUILTIN_TAGS.includes(tag) && !isFixedTag(tag);
 
   function renameTag(from, to) {
+    for (const name of Object.keys(termTags)) {
+      if (termTags[name].includes(from)) termTags[name] = [...new Set(termTags[name].map((t) => (t === from ? to : t)))];
+    }
+    saveJSON(TERM_TAGS_KEY, termTags);
+    if (termView.tag === from) { termView.tag = to; saveTermView(); }
     for (const key of Object.keys(userTags)) {
       if (userTags[key].includes(from)) {
         userTags[key] = [...new Set(userTags[key].map((t) => (t === from ? to : t)))];
@@ -214,6 +219,12 @@
   }
 
   function deleteTag(tag) {
+    for (const name of Object.keys(termTags)) {
+      termTags[name] = termTags[name].filter((t) => t !== tag);
+      if (!termTags[name].length) delete termTags[name];
+    }
+    saveJSON(TERM_TAGS_KEY, termTags);
+    if (termView.tag === tag) { termView.tag = ""; saveTermView(); }
     for (const key of Object.keys(userTags)) {
       userTags[key] = userTags[key].filter((t) => t !== tag);
       if (!userTags[key].length) delete userTags[key];
@@ -381,16 +392,17 @@
   function homeScreen() {
     const results = el("div");
 
+    // 検索語を入れたとき、または「表示する用語」を絞り込んだときは、用語の一覧を出す
     function renderResults() {
       const q = searchQuery.trim().toLowerCase();
-      if (!q) {
+      if (!q && !termViewActive()) {
         setChildren(results, genreSection(), tagSection());
         return;
       }
-      const hits = TERMS.filter((t) => termSearchText(t).includes(q));
+      const hits = TERMS.filter((t) => (!q || termSearchText(t).includes(q)) && termVisible(t));
       results.replaceChildren(
-        el("h2", { text: "検索結果" }),
-        el("p", { class: "lead", text: `「${searchQuery.trim()}」に一致する用語：${hits.length}件` }),
+        el("h2", { text: q ? "検索結果" : "表示する用語" }),
+        el("p", { class: "lead", text: `${q ? `「${searchQuery.trim()}」に一致する` : "条件に合う"}用語：${hits.length}件（${termViewSummary()}）` }),
         hits.length
           ? el("div", { class: "list" }, hits.map((t) => termItem(t, true)))
           : el("div", { class: "empty", text: "見つかりませんでした。" })
@@ -398,12 +410,12 @@
     }
 
     const search = el("input", {
-      type: "search", class: "search", placeholder: "用語を検索", value: searchQuery, "aria-label": "用語を検索",
+      type: "search", class: "search", placeholder: "用語を検索（用語名・別名・説明）", value: searchQuery, "aria-label": "用語を検索",
     });
     search.addEventListener("input", () => { searchQuery = search.value; renderResults(); });
 
     renderResults();
-    return el("section", {}, [search, results]);
+    return el("section", {}, [search, termViewBar(renderResults), results]);
   }
 
   function genreSection() {
@@ -569,12 +581,26 @@
   }
 
   function termScreen(genre, category) {
+    const listArea = el("div");
+    let query = "";
+    function render() {
+      const q = query.trim().toLowerCase();
+      const terms = category.terms.filter((t) => (!q || termSearchText(t).includes(q)) && termVisible(t));
+      setChildren(listArea,
+        el("p", { class: "lead", text: `${genre.name} ／ 用語を選んでください。${terms.length} / ${category.terms.length}語を表示中` }),
+        terms.length
+          ? el("div", { class: "list" }, terms.map((t) => termItem(t, false)))
+          : el("div", { class: "empty", text: category.terms.length ? "条件に合う用語がありません。" : "このカテゴリにはまだ用語がありません。" })
+      );
+    }
+    const search = el("input", { type: "search", class: "search", placeholder: "このカテゴリの用語を検索", "aria-label": "このカテゴリの用語を検索" });
+    search.addEventListener("input", () => { query = search.value; render(); });
+    render();
     return el("section", {}, [
       el("h2", { text: category.name }),
-      el("p", { class: "lead", text: `${genre.name} ／ 用語を選んでください。` }),
-      category.terms.length
-        ? el("div", { class: "list" }, category.terms.map((t) => termItem(t, false)))
-        : el("div", { class: "empty", text: "このカテゴリにはまだ用語がありません。" }),
+      search,
+      termViewBar(render),
+      listArea,
     ]);
   }
 
@@ -1697,34 +1723,166 @@
     ]);
   }
 
+  // ---------- 表示する用語の絞り込み（練習・カテゴリの用語一覧・用語集で共通） ----------
+
+  const ALL_TERM_LEVELS = [...TERM_LEVELS.map((l) => l.value), 0];
+
+  // 用語そのものに付けたタグ。用語の問題に付いたタグも、その用語のタグとして扱う
+  const TERM_TAGS_KEY = "remember.termTags";
+  const termTags = loadJSON(TERM_TAGS_KEY, {});
+  const termHasTag = (term, tag) => (termTags[term.name] || []).includes(tag) || term.items.some((i) => hasTag(i, tag));
+  function toggleTermTag(term, tag) {
+    const list = termTags[term.name] || [];
+    termTags[term.name] = list.includes(tag) ? list.filter((t) => t !== tag) : [...list, tag];
+    if (!termTags[term.name].length) delete termTags[term.name];
+    saveJSON(TERM_TAGS_KEY, termTags);
+    addTagName(tag);
+  }
+
+  // show: "all" すべて / "notyet" 覚えた用語を隠す / "learned" 覚えた用語だけ。tag: "" ならタグで絞らない
+  const TERM_VIEW_KEY = "remember.termView";
+  const termView = (() => {
+    const old = loadJSON("remember.glossary", {}); // 以前の用語集の設定を引き継ぐ
+    const v = { show: old.show || "all", tag: "", levels: old.levels || ALL_TERM_LEVELS, ...loadJSON(TERM_VIEW_KEY, {}) };
+    v.levels = v.levels.filter((l) => ALL_TERM_LEVELS.includes(l));
+    return v;
+  })();
+  const saveTermView = () => saveJSON(TERM_VIEW_KEY, termView);
+
+  function termVisible(term) {
+    return (termView.show === "all" || (termView.show === "learned") === isLearned(term)) &&
+      (!termView.tag || termHasTag(term, termView.tag)) &&
+      termView.levels.includes(term.level);
+  }
+  const termViewActive = () => termView.show !== "all" || !!termView.tag || ALL_TERM_LEVELS.some((l) => !termView.levels.includes(l));
+  function termViewSummary() {
+    const parts = [];
+    if (termView.show === "notyet") parts.push("覚えた用語を隠す");
+    if (termView.show === "learned") parts.push("覚えた用語だけ");
+    if (termView.tag) parts.push(`タグ：${termView.tag}`);
+    if (ALL_TERM_LEVELS.some((l) => !termView.levels.includes(l))) {
+      parts.push(`レベル：${termView.levels.filter(Boolean).sort().join("・") || "なし"}`);
+    }
+    return parts.length ? parts.join("／") : "すべての用語";
+  }
+
+  // 「表示する用語」の設定。onChange は設定が変わったときに呼ばれる（一覧を作り直す）
+  function termViewBar(onChange) {
+    const body = el("div", { class: "card term-view" });
+    const wrap = el("details", { class: "add-area term-view-wrap", open: termViewActive() }, [
+      el("summary", {}, ["表示する用語", el("span", { class: "term-view-summary" })]),
+      body,
+    ]);
+    const summary = wrap.querySelector(".term-view-summary");
+
+    function segmented(options, current, onSelect) {
+      return el("div", { class: "segmented" }, options.map(([value, label]) =>
+        el("button", { type: "button", class: value === current ? "active" : "", text: label, onclick: () => onSelect(value) })
+      ));
+    }
+
+    function render() {
+      const update = () => { saveTermView(); render(); onChange(); };
+      summary.textContent = `：${termViewSummary()}`;
+      const tags = allTagNames();
+      const tagSelect = el("select", { class: "text-input", "aria-label": "タグ" }, [
+        el("option", { value: "", text: "タグで絞り込まない", selected: !termView.tag }),
+        ...tags.map((tag) => el("option", {
+          value: tag, selected: tag === termView.tag,
+          text: `${tagLabel(tag)}（${TERMS.filter((t) => termHasTag(t, tag)).length}語）`,
+        })),
+      ]);
+      tagSelect.addEventListener("change", () => { termView.tag = tagSelect.value; update(); });
+
+      setChildren(body,
+        el("div", { class: "field" }, [
+          el("span", { class: "field-label", text: "覚えた用語" }),
+          segmented([["all", "すべて表示"], ["notyet", "覚えた用語を隠す"], ["learned", "覚えた用語だけ"]], termView.show,
+            (v) => { termView.show = v; update(); }),
+        ]),
+        el("div", { class: "field" }, [
+          el("span", { class: "field-label", text: "タグ" }),
+          tagSelect,
+          el("p", { class: "field-hint", text: "選んだタグが付いた用語だけを表示します。用語のタグは用語集の「くわしく」から付けられます（問題に付けたタグも、その用語のタグになります）。" }),
+        ]),
+        el("div", { class: "field" }, [
+          el("span", { class: "field-label", text: "レベル（複数選べます）" }),
+          el("div", { class: "level-chips" }, [
+            ...TERM_LEVELS.map((l) => [l.value, `レベル${l.value}`, l.desc]),
+            ...(TERMS.some((t) => !t.level) ? [[0, "未設定", "レベルが決まっていない用語"]] : []),
+          ].map(([value, label, desc]) =>
+            el("button", {
+              type: "button", class: `tag-chip${termView.levels.includes(value) ? " active" : ""}`, title: desc,
+              text: `${label}（${TERMS.filter((t) => t.level === value).length}）`,
+              onclick: () => {
+                termView.levels = termView.levels.includes(value) ? termView.levels.filter((x) => x !== value) : [...termView.levels, value];
+                update();
+              },
+            })
+          )),
+        ]),
+        el("div", { class: "glossary-reset" }, [
+          el("button", {
+            class: "small-btn", type: "button", text: "すべての用語を表示する", disabled: !termViewActive(),
+            onclick: () => { termView.show = "all"; termView.tag = ""; termView.levels = [...ALL_TERM_LEVELS]; update(); },
+          }),
+        ])
+      );
+    }
+
+    render();
+    return wrap;
+  }
+
   // ======================================================================
-  // 用語集（検索・絞り込み・「覚えた」の印）
+  // 用語集（検索・絞り込み・「覚えた」の印・用語のタグ）
   // ======================================================================
 
-  const GLOSSARY_KEY = "remember.glossary";
-  const ALL_TERM_LEVELS = [...TERM_LEVELS.map((l) => l.value), 0];
-  const glossaryFilter = {
-    genre: "", category: "", levels: ALL_TERM_LEVELS, show: "all",
-    ...loadJSON(GLOSSARY_KEY, {}),
-  };
+  const GLOSSARY_KEY = "remember.glossaryPlace";
+  const glossaryPlace = { genre: "", category: "", ...loadJSON(GLOSSARY_KEY, {}) };
   let glossaryQuery = "";
 
   function glossaryScreen() {
     const listArea = el("div");
-    const filterArea = el("div", { class: "card glossary-filter" });
-    const levels = new Set(glossaryFilter.levels);
-    const saveFilter = () => { glossaryFilter.levels = [...levels]; saveJSON(GLOSSARY_KEY, glossaryFilter); };
+    const placeArea = el("div", { class: "inline glossary-selects" });
 
     const visible = () => {
       const q = glossaryQuery.trim().toLowerCase();
       return TERMS.filter((t) =>
         (!q || termSearchText(t).includes(q) || (t.explanation || "").toLowerCase().includes(q)) &&
-        (!glossaryFilter.genre || t.genre === glossaryFilter.genre) &&
-        (!glossaryFilter.category || t.category === glossaryFilter.category) &&
-        levels.has(t.level) &&
-        (glossaryFilter.show === "all" || (glossaryFilter.show === "learned") === isLearned(t))
+        (!glossaryPlace.genre || t.genre === glossaryPlace.genre) &&
+        (!glossaryPlace.category || t.category === glossaryPlace.category) &&
+        termVisible(t)
       );
     };
+
+    function tagChips(term, onChange) {
+      const wrap = el("div", { class: "tag-editor" });
+      function render() {
+        const own = termTags[term.name] || [];
+        const chips = allTagNames().map((tag) => {
+          const fromQuestion = !own.includes(tag) && term.items.some((i) => hasTag(i, tag));
+          const active = own.includes(tag) || fromQuestion;
+          return el("button", {
+            type: "button",
+            class: `tag-chip ${active ? "active" : ""} ${tag === FAVORITE ? "fav" : ""}`,
+            disabled: fromQuestion,
+            title: fromQuestion ? "この用語の問題に付いているタグ（問題のタグを外すと外れます）" : active ? "タグを外す" : "タグを付ける",
+            text: tagLabel(tag, active),
+            onclick: () => { toggleTermTag(term, tag); render(); onChange(); },
+          });
+        });
+        const input = el("input", { type: "text", class: "tag-input", placeholder: "＋ 新しいタグ", maxlength: 20 });
+        input.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          const tag = input.value.trim();
+          if (tag && !termHasTag(term, tag)) { toggleTermTag(term, tag); render(); onChange(); }
+        });
+        wrap.replaceChildren(...chips, input);
+      }
+      render();
+      return wrap;
+    }
 
     function termRow(term) {
       const learnedBtn = el("button", {
@@ -1735,8 +1893,8 @@
         "aria-pressed": isLearned(term) ? "true" : "false",
         onclick: () => {
           toggleLearned(term);
-          // 「覚えていない用語」「覚えた用語」だけを表示しているときは、一覧から外れる
-          if (glossaryFilter.show !== "all") renderList();
+          // 「覚えた用語を隠す」「覚えた用語だけ」のときは、一覧から外れる
+          if (termView.show !== "all") renderList();
           else {
             learnedBtn.classList.toggle("on", isLearned(term));
             learnedBtn.textContent = isLearned(term) ? "✓ 覚えた" : "覚えた";
@@ -1747,7 +1905,7 @@
         },
       });
       const details = el("details", { class: "glossary-detail" }, [
-        el("summary", { text: "くわしく" }),
+        el("summary", { text: "くわしく・タグ" }),
       ]);
       details.addEventListener("toggle", () => {
         if (!details.open || details.dataset.built) return;
@@ -1755,9 +1913,12 @@
         details.append(
           term.aliases && term.aliases.length ? el("p", { class: "field-hint", text: `別名・関連：${term.aliases.join("、")}` }) : null,
           term.explanation ? el("p", { class: "glossary-explain", text: term.explanation }) : null,
+          el("span", { class: "field-label", text: "この用語のタグ" }),
+          // タグで絞り込んでいるときにタグを外したら、一覧から外す
+          tagChips(term, () => { if (termView.tag && !termHasTag(term, termView.tag)) renderList(); else renderCount(); }),
           term.items.length
             ? el("button", {
-                class: "small-btn", type: "button", text: `この用語の問題を解く（${term.items.length}問）`,
+                class: "small-btn glossary-play", type: "button", text: `この用語の問題を解く（${term.items.length}問）`,
                 onclick: () => go(settingsScreen, { title: term.name, items: term.items, term }),
               })
             : null
@@ -1793,12 +1954,6 @@
       );
     }
 
-    function segmented(options, current, onSelect) {
-      return el("div", { class: "segmented" }, options.map(([value, label]) =>
-        el("button", { type: "button", class: value === current ? "active" : "", text: label, onclick: () => onSelect(value) })
-      ));
-    }
-
     function select(options, current, label, onChange) {
       const s = el("select", { class: "text-input", "aria-label": label }, options.map(([value, text]) =>
         el("option", { value, text, selected: value === current })
@@ -1807,65 +1962,30 @@
       return s;
     }
 
-    function renderFilter() {
-      const genre = GENRES.find((g) => g.name === glossaryFilter.genre);
+    function renderPlace() {
+      const genre = GENRES.find((g) => g.name === glossaryPlace.genre);
       const categories = genre ? genre.categories : GENRES.flatMap((g) => g.categories);
-      const update = () => { saveFilter(); renderFilter(); renderList(); };
-      setChildren(filterArea,
-        el("div", { class: "field" }, [
-          el("span", { class: "field-label", text: "表示" }),
-          segmented([["all", "すべて"], ["notyet", "覚えていない用語"], ["learned", "覚えた用語"]], glossaryFilter.show, (v) => { glossaryFilter.show = v; update(); }),
-        ]),
-        el("div", { class: "field" }, [
-          el("span", { class: "field-label", text: "ジャンル・カテゴリ" }),
-          el("div", { class: "inline glossary-selects" }, [
-            select([["", "すべてのジャンル"], ...GENRES.map((g) => [g.name, g.name])], glossaryFilter.genre, "ジャンル",
-              (v) => { glossaryFilter.genre = v; glossaryFilter.category = ""; update(); }),
-            select([["", "すべてのカテゴリ"], ...[...new Set(categories.map((c) => c.name))].map((n) => [n, n])], glossaryFilter.category, "カテゴリ",
-              (v) => { glossaryFilter.category = v; update(); }),
-          ]),
-        ]),
-        el("div", { class: "field" }, [
-          el("span", { class: "field-label", text: "レベル（複数選べます）" }),
-          el("div", { class: "level-chips" }, [
-            ...TERM_LEVELS.map((l) => [l.value, `レベル${l.value}`, l.desc]),
-            ...(TERMS.some((t) => !t.level) ? [[0, "未設定", "レベルが決まっていない用語"]] : []),
-          ].map(([value, label, desc]) =>
-            el("button", {
-              type: "button", class: `tag-chip${levels.has(value) ? " active" : ""}`, title: desc,
-              text: `${label}（${TERMS.filter((t) => t.level === value).length}）`,
-              onclick: () => { levels.has(value) ? levels.delete(value) : levels.add(value); update(); },
-            })
-          )),
-          el("p", { class: "field-hint", text: "レベル1：だれでも知っていそうな言葉／2：かんたんな情報系の用語／3：ITパスポートで出る用語／4：基本情報・応用情報で出る用語／5：それより難しい用語" }),
-        ]),
-        el("div", { class: "glossary-reset" }, [
-          el("button", {
-            class: "small-btn", type: "button", text: "絞り込みを元に戻す",
-            onclick: () => {
-              glossaryFilter.genre = ""; glossaryFilter.category = ""; glossaryFilter.show = "all";
-              levels.clear(); ALL_TERM_LEVELS.forEach((v) => levels.add(v));
-              update();
-            },
-          }),
-        ])
+      const update = () => { saveJSON(GLOSSARY_KEY, glossaryPlace); renderPlace(); renderList(); };
+      setChildren(placeArea,
+        select([["", "すべてのジャンル"], ...GENRES.map((g) => [g.name, g.name])], glossaryPlace.genre, "ジャンル",
+          (v) => { glossaryPlace.genre = v; glossaryPlace.category = ""; update(); }),
+        select([["", "すべてのカテゴリ"], ...[...new Set(categories.map((c) => c.name))].map((n) => [n, n])], glossaryPlace.category, "カテゴリ",
+          (v) => { glossaryPlace.category = v; update(); })
       );
     }
 
     const search = el("input", {
-      type: "search", class: "search", placeholder: "用語を検索（用語名・別名・説明）", value: glossaryQuery, "aria-label": "用語を検索",
+      type: "search", class: "search", placeholder: "用語を検索（用語名・別名・説明・解説）", value: glossaryQuery, "aria-label": "用語を検索",
     });
     search.addEventListener("input", () => { glossaryQuery = search.value; renderList(); });
 
-    renderFilter();
+    renderPlace();
     renderList();
     return el("section", {}, [
       el("h2", { text: "用語集" }),
       search,
-      el("details", { class: "add-area glossary-filter-wrap", open: true }, [
-        el("summary", { text: "絞り込み" }),
-        filterArea,
-      ]),
+      placeArea,
+      termViewBar(renderList),
       listArea,
     ]);
   }
