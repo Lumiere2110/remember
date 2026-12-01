@@ -119,6 +119,38 @@
     return el("span", { class: `level-badge lv${l.value}`, text: `${l.label} ${l.desc}` });
   }
 
+  // ---------- 用語のレベル（data/levels.js）と「覚えた」 ----------
+
+  const TERM_LEVELS = [
+    { value: 1, desc: "だれでも知っていそうな言葉" },
+    { value: 2, desc: "かんたんな情報系の用語" },
+    { value: 3, desc: "ITパスポートで出る用語" },
+    { value: 4, desc: "基本情報・応用情報で出る用語" },
+    { value: 5, desc: "それより難しい用語" },
+  ];
+  for (const term of TERMS) {
+    term.level = (window.TERM_LEVELS || {})[term.name] || 0;
+    if (!term.level) console.warn(`用語「${term.name}」のレベルが data/levels.js にありません`);
+  }
+
+  function termLevelBadge(term) {
+    const l = TERM_LEVELS.find((x) => x.value === term.level);
+    if (!l) return null;
+    return el("span", { class: `term-level tl${l.value}`, title: l.desc, text: `レベル${l.value}` });
+  }
+
+  // 用語名・別名・説明で検索するときの文字列
+  const termSearchText = (t) => [t.name, ...(t.aliases || []), t.description, t.genre, t.category].filter(Boolean).join("\n").toLowerCase();
+
+  const LEARNED_KEY = "remember.learned";
+  const learned = new Set(loadJSON(LEARNED_KEY, []));
+  const isLearned = (term) => learned.has(term.name);
+  function toggleLearned(term) {
+    if (learned.has(term.name)) learned.delete(term.name);
+    else learned.add(term.name);
+    saveJSON(LEARNED_KEY, [...learned]);
+  }
+
   // 全問題。複数の用語に入っている問題は1つにまとめる
   const allItems = () => {
     const seen = new Set();
@@ -333,7 +365,12 @@
 
   function termItem(term, showPath) {
     const n = term.items.length;
-    return listItem(term.name, `${n}問`, () => go(settingsScreen, { title: term.name, items: term.items, term }), {
+    const label = el("span", { class: "term-label" }, [
+      term.name,
+      termLevelBadge(term),
+      isLearned(term) ? el("span", { class: "learned-mark", text: "✓ 覚えた" }) : null,
+    ]);
+    return listItem(label, `${n}問`, () => go(settingsScreen, { title: term.name, items: term.items, term }), {
       desc: [showPath ? `${term.genre} ／ ${term.category}` : null, term.description].filter(Boolean).join("　"),
       disabled: n === 0,
     });
@@ -350,9 +387,7 @@
         setChildren(results, genreSection(), tagSection());
         return;
       }
-      const hits = TERMS.filter((t) =>
-        [t.name, t.description, t.genre, t.category].some((s) => s && s.toLowerCase().includes(q))
-      );
+      const hits = TERMS.filter((t) => termSearchText(t).includes(q));
       results.replaceChildren(
         el("h2", { text: "検索結果" }),
         el("p", { class: "lead", text: `「${searchQuery.trim()}」に一致する用語：${hits.length}件` }),
@@ -1222,6 +1257,7 @@
     const menu = [
       ["練習", "ジャンル・タグを選んで、自分のペースで解く", () => go(homeScreen)],
       ["テスト", "ITパスポート・基本情報・応用情報の試験をCBT方式で受ける", () => go(examSelectScreen)],
+      ["用語集", "用語を検索・絞り込みして意味を調べる。覚えた用語に印を付ける", () => go(glossaryScreen)],
       ["単語カード", "自分で単語帳を作って、カードをめくって覚える", () => go(wordbookListScreen)],
       ["設定", "サウンド・カラー・問題一覧", () => go(settingsMenuScreen)],
       ["終了", "ゲームを終了する", quit],
@@ -1629,7 +1665,7 @@
 
     function render() {
       const q = query.trim().toLowerCase();
-      const match = (t) => !q || [t.name, t.description, t.category, ...t.items.map((i) => i.question)].some((s) => s && s.toLowerCase().includes(q));
+      const match = (t) => !q || termSearchText(t).includes(q) || t.items.some((i) => i.question.toLowerCase().includes(q));
       const blocks = [];
       let termCount = 0;
       let questionCount = 0;
@@ -1657,6 +1693,179 @@
     return el("section", {}, [
       el("h2", { text: "問題一覧" }),
       search,
+      listArea,
+    ]);
+  }
+
+  // ======================================================================
+  // 用語集（検索・絞り込み・「覚えた」の印）
+  // ======================================================================
+
+  const GLOSSARY_KEY = "remember.glossary";
+  const ALL_TERM_LEVELS = [...TERM_LEVELS.map((l) => l.value), 0];
+  const glossaryFilter = {
+    genre: "", category: "", levels: ALL_TERM_LEVELS, show: "all",
+    ...loadJSON(GLOSSARY_KEY, {}),
+  };
+  let glossaryQuery = "";
+
+  function glossaryScreen() {
+    const listArea = el("div");
+    const filterArea = el("div", { class: "card glossary-filter" });
+    const levels = new Set(glossaryFilter.levels);
+    const saveFilter = () => { glossaryFilter.levels = [...levels]; saveJSON(GLOSSARY_KEY, glossaryFilter); };
+
+    const visible = () => {
+      const q = glossaryQuery.trim().toLowerCase();
+      return TERMS.filter((t) =>
+        (!q || termSearchText(t).includes(q) || (t.explanation || "").toLowerCase().includes(q)) &&
+        (!glossaryFilter.genre || t.genre === glossaryFilter.genre) &&
+        (!glossaryFilter.category || t.category === glossaryFilter.category) &&
+        levels.has(t.level) &&
+        (glossaryFilter.show === "all" || (glossaryFilter.show === "learned") === isLearned(t))
+      );
+    };
+
+    function termRow(term) {
+      const learnedBtn = el("button", {
+        type: "button",
+        class: `small-btn learn-btn${isLearned(term) ? " on" : ""}`,
+        text: isLearned(term) ? "✓ 覚えた" : "覚えた",
+        title: isLearned(term) ? "「覚えた」を外す" : "覚えた用語にする",
+        "aria-pressed": isLearned(term) ? "true" : "false",
+        onclick: () => {
+          toggleLearned(term);
+          // 「覚えていない用語」「覚えた用語」だけを表示しているときは、一覧から外れる
+          if (glossaryFilter.show !== "all") renderList();
+          else {
+            learnedBtn.classList.toggle("on", isLearned(term));
+            learnedBtn.textContent = isLearned(term) ? "✓ 覚えた" : "覚えた";
+            learnedBtn.setAttribute("aria-pressed", isLearned(term) ? "true" : "false");
+            row.classList.toggle("is-learned", isLearned(term));
+            renderCount();
+          }
+        },
+      });
+      const details = el("details", { class: "glossary-detail" }, [
+        el("summary", { text: "くわしく" }),
+      ]);
+      details.addEventListener("toggle", () => {
+        if (!details.open || details.dataset.built) return;
+        details.dataset.built = "1";
+        details.append(
+          term.aliases && term.aliases.length ? el("p", { class: "field-hint", text: `別名・関連：${term.aliases.join("、")}` }) : null,
+          term.explanation ? el("p", { class: "glossary-explain", text: term.explanation }) : null,
+          term.items.length
+            ? el("button", {
+                class: "small-btn", type: "button", text: `この用語の問題を解く（${term.items.length}問）`,
+                onclick: () => go(settingsScreen, { title: term.name, items: term.items, term }),
+              })
+            : null
+        );
+      });
+      const row = el("div", { class: `glossary-item${isLearned(term) ? " is-learned" : ""}` }, [
+        el("div", { class: "glossary-main" }, [
+          el("div", { class: "manage-meta" }, [termLevelBadge(term), el("span", { text: `${term.genre} ／ ${term.category}` })]),
+          el("p", { class: "glossary-name", text: term.name }),
+          term.description ? el("p", { class: "wb-back", text: term.description }) : null,
+          details,
+        ]),
+        learnedBtn,
+      ]);
+      return row;
+    }
+
+    const countLine = el("p", { class: "lead" });
+    function renderCount() {
+      const terms = visible();
+      const total = TERMS.filter((t) => isLearned(t)).length;
+      countLine.textContent = `${terms.length}語を表示中（全${TERMS.length}語のうち 覚えた ${total}語）`;
+      return terms;
+    }
+
+    function renderList() {
+      const terms = renderCount();
+      setChildren(listArea,
+        countLine,
+        terms.length
+          ? el("div", { class: "glossary-list" }, terms.map(termRow))
+          : el("div", { class: "empty", text: "条件に合う用語がありません。" })
+      );
+    }
+
+    function segmented(options, current, onSelect) {
+      return el("div", { class: "segmented" }, options.map(([value, label]) =>
+        el("button", { type: "button", class: value === current ? "active" : "", text: label, onclick: () => onSelect(value) })
+      ));
+    }
+
+    function select(options, current, label, onChange) {
+      const s = el("select", { class: "text-input", "aria-label": label }, options.map(([value, text]) =>
+        el("option", { value, text, selected: value === current })
+      ));
+      s.addEventListener("change", () => onChange(s.value));
+      return s;
+    }
+
+    function renderFilter() {
+      const genre = GENRES.find((g) => g.name === glossaryFilter.genre);
+      const categories = genre ? genre.categories : GENRES.flatMap((g) => g.categories);
+      const update = () => { saveFilter(); renderFilter(); renderList(); };
+      setChildren(filterArea,
+        el("div", { class: "field" }, [
+          el("span", { class: "field-label", text: "表示" }),
+          segmented([["all", "すべて"], ["notyet", "覚えていない用語"], ["learned", "覚えた用語"]], glossaryFilter.show, (v) => { glossaryFilter.show = v; update(); }),
+        ]),
+        el("div", { class: "field" }, [
+          el("span", { class: "field-label", text: "ジャンル・カテゴリ" }),
+          el("div", { class: "inline glossary-selects" }, [
+            select([["", "すべてのジャンル"], ...GENRES.map((g) => [g.name, g.name])], glossaryFilter.genre, "ジャンル",
+              (v) => { glossaryFilter.genre = v; glossaryFilter.category = ""; update(); }),
+            select([["", "すべてのカテゴリ"], ...[...new Set(categories.map((c) => c.name))].map((n) => [n, n])], glossaryFilter.category, "カテゴリ",
+              (v) => { glossaryFilter.category = v; update(); }),
+          ]),
+        ]),
+        el("div", { class: "field" }, [
+          el("span", { class: "field-label", text: "レベル（複数選べます）" }),
+          el("div", { class: "level-chips" }, [
+            ...TERM_LEVELS.map((l) => [l.value, `レベル${l.value}`, l.desc]),
+            ...(TERMS.some((t) => !t.level) ? [[0, "未設定", "レベルが決まっていない用語"]] : []),
+          ].map(([value, label, desc]) =>
+            el("button", {
+              type: "button", class: `tag-chip${levels.has(value) ? " active" : ""}`, title: desc,
+              text: `${label}（${TERMS.filter((t) => t.level === value).length}）`,
+              onclick: () => { levels.has(value) ? levels.delete(value) : levels.add(value); update(); },
+            })
+          )),
+          el("p", { class: "field-hint", text: "レベル1：だれでも知っていそうな言葉／2：かんたんな情報系の用語／3：ITパスポートで出る用語／4：基本情報・応用情報で出る用語／5：それより難しい用語" }),
+        ]),
+        el("div", { class: "glossary-reset" }, [
+          el("button", {
+            class: "small-btn", type: "button", text: "絞り込みを元に戻す",
+            onclick: () => {
+              glossaryFilter.genre = ""; glossaryFilter.category = ""; glossaryFilter.show = "all";
+              levels.clear(); ALL_TERM_LEVELS.forEach((v) => levels.add(v));
+              update();
+            },
+          }),
+        ])
+      );
+    }
+
+    const search = el("input", {
+      type: "search", class: "search", placeholder: "用語を検索（用語名・別名・説明）", value: glossaryQuery, "aria-label": "用語を検索",
+    });
+    search.addEventListener("input", () => { glossaryQuery = search.value; renderList(); });
+
+    renderFilter();
+    renderList();
+    return el("section", {}, [
+      el("h2", { text: "用語集" }),
+      search,
+      el("details", { class: "add-area glossary-filter-wrap", open: true }, [
+        el("summary", { text: "絞り込み" }),
+        filterArea,
+      ]),
       listArea,
     ]);
   }

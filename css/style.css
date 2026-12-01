@@ -688,3 +688,48 @@ textarea.text-input { resize: vertical; min-height: 4.5em; line-height: 1.5; }
 .flash-mark { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
 .flash-mark .picked { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
 .flash-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; }
+
+/* 用語のレベル・「覚えた」 */
+.term-label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.term-level {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.term-level.tl1 { color: var(--correct); }
+.term-level.tl2 { color: var(--accent); }
+.term-level.tl3 { color: var(--fav); }
+.term-level.tl4 { color: var(--wrong); }
+.term-level.tl5 { color: var(--text); }
+.learned-mark { color: var(--correct); font-size: 0.78rem; font-weight: 600; }
+
+/* 用語集 */
+.glossary-filter-wrap { margin: 12px 0 16px; }
+.glossary-filter { display: grid; gap: 14px; margin-top: 10px; }
+.glossary-filter .field { margin: 0; }
+.glossary-selects { flex-wrap: wrap; }
+.glossary-selects select { flex: 1 1 180px; min-width: 0; }
+.level-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.glossary-reset { display: flex; }
+.glossary-list { display: grid; gap: 8px; }
+.glossary-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.glossary-item.is-learned { border-color: var(--correct); }
+.glossary-main { flex: 1; min-width: 0; }
+.glossary-name { margin: 4px 0 2px; font-weight: 700; font-size: 1.05rem; }
+.glossary-detail { margin-top: 6px; }
+.glossary-detail summary { cursor: pointer; color: var(--accent); font-size: 0.85rem; }
+.glossary-explain { white-space: pre-wrap; font-size: 0.9rem; margin: 8px 0; }
+.learn-btn { white-space: nowrap; flex-shrink: 0; }
+.learn-btn.on { border-color: var(--correct); color: var(--correct); background: var(--correct-soft, transparent); font-weight: 700; }
