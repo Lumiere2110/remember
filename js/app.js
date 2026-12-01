@@ -2103,7 +2103,7 @@
       el("p", { class: "lead", text: "自分で単語を登録して、カードをめくって覚えます。単語帳はいくつでも作れます。" }),
       wordbooks.length
         ? el("div", { class: "list" }, wordbooks.map((b) =>
-            listItem(b.name, `${b.cards.length}語`, () => go(wordbookScreen, b.id), {
+            listItem(b.name, `${b.cards.length}語（覚えた ${b.cards.filter((c) => c.learned).length}語）`, () => go(wordbookScreen, b.id), {
               desc: b.cards.slice(0, 4).map((c) => c.front).join("・") || "まだ単語がありません",
             })
           ))
@@ -2123,8 +2123,16 @@
     let editingId = null;   // 編集中の単語
     let termQuery = "";
     let termOpen = false;
+    let cardQuery = "";     // 登録した単語の検索
+    // 覚えた単語の表示："all" すべて / "notyet" 覚えた単語を隠す / "learned" 覚えた単語だけ（単語帳ごとに保存）
+    if (!["all", "notyet", "learned"].includes(book.view)) book.view = "all";
 
     const hasFront = (front) => book.cards.some((c) => c.front === front);
+    const viewMatch = (card) => book.view === "all" || (book.view === "learned") === !!card.learned;
+    const queryMatch = (card) => {
+      const q = cardQuery.trim().toLowerCase();
+      return !q || [card.front, card.back].some((s) => (s || "").toLowerCase().includes(q));
+    };
 
     function addCard(front, back) {
       front = front.trim();
@@ -2167,9 +2175,16 @@
           ]),
         ]);
       }
-      return el("div", { class: "manage-item" }, [
+      return el("div", { class: `manage-item${card.learned ? " is-learned" : ""}` }, [
         cardText(card),
         el("div", { class: "wb-btns" }, [
+          el("button", {
+            class: `small-btn learn-btn${card.learned ? " on" : ""}`, type: "button",
+            text: card.learned ? "✓ 覚えた" : "覚えた",
+            title: card.learned ? "「覚えた」を外す" : "覚えた単語にする",
+            "aria-pressed": card.learned ? "true" : "false",
+            onclick: () => { card.learned = !card.learned; saveWordbooks(); render(); },
+          }),
           el("button", { class: "small-btn", type: "button", text: "編集", onclick: () => { editingId = card.id; render(); } }),
           el("button", {
             class: "small-btn danger", type: "button", text: "削除", title: "単語帳から外す（下の「削除した単語」から入れなおせます）",
@@ -2250,14 +2265,34 @@
         return el("label", { class: "check" }, [box, label]);
       };
 
+      // 登録した単語の検索・覚えた単語の表示
+      const learnedCount = book.cards.filter((c) => c.learned).length;
+      const shown = book.cards.filter((c) => viewMatch(c) && queryMatch(c));
+      const studyCards = book.cards.filter(viewMatch); // カードで覚えるのは、表示の設定に合う単語（検索は関係なし）
+      const cardSearch = el("input", { type: "search", class: "search wb-card-search", placeholder: "登録した単語を検索（単語・意味）", value: cardQuery, "aria-label": "登録した単語を検索" });
+      cardSearch.addEventListener("input", () => {
+        cardQuery = cardSearch.value;
+        render();
+        const s = root.querySelector(".wb-card-search");
+        s.focus();
+        s.setSelectionRange(s.value.length, s.value.length);
+      });
+      const viewSeg = el("div", { class: "segmented" }, [["all", "すべて表示"], ["notyet", "覚えた単語を隠す"], ["learned", "覚えた単語だけ"]].map(([v, label]) =>
+        el("button", {
+          type: "button", class: book.view === v ? "active" : "", text: label,
+          onclick: () => { book.view = v; saveWordbooks(); render(); },
+        })
+      ));
+      const studyLabel = book.view === "notyet" ? "覚えていない単語をカードで覚える" : book.view === "learned" ? "覚えた単語をカードで復習する" : "カードで覚える";
+
       setChildren(
         root,
         el("h2", { text: book.name }),
-        el("p", { class: "lead", text: `${book.cards.length}語` }),
+        el("p", { class: "lead", text: `${book.cards.length}語（覚えた ${learnedCount}語・まだ ${book.cards.length - learnedCount}語）` }),
         el("div", { class: "card" }, [
           el("button", {
-            class: "primary-btn", type: "button", text: "カードで覚える", disabled: book.cards.length === 0,
-            onclick: () => go(flashcardScreen, book.id, null),
+            class: "primary-btn", type: "button", text: `${studyLabel}（${studyCards.length}枚）`, disabled: studyCards.length === 0,
+            onclick: () => go(flashcardScreen, book.id, book.view === "all" ? null : studyCards.map((c) => c.id)),
           }),
           el("div", { class: "wb-options" }, [
             option("random", "ランダムな順番"),
@@ -2279,7 +2314,16 @@
 
         el("h2", { text: `登録した単語（${book.cards.length}語）`, class: "section-gap" }),
         book.cards.length
-          ? el("div", { class: "manage-list" }, book.cards.map(cardRow))
+          ? el("div", { class: "wb-filter" }, [
+              cardSearch,
+              viewSeg,
+              el("p", { class: "field-hint", text: `${shown.length}語を表示中。「覚えた」はカードで覚えるときの「覚えた」「まだ」でも記録されます。` }),
+            ])
+          : null,
+        book.cards.length
+          ? shown.length
+            ? el("div", { class: "manage-list" }, shown.map(cardRow))
+            : el("div", { class: "empty", text: "条件に合う単語がありません。" })
           : el("div", { class: "empty", text: "まだ単語がありません。上の「単語を追加」から登録できます。" }),
 
         book.removed.length
@@ -2368,6 +2412,8 @@
 
     function mark(value) {
       known.set(deck[index].id, value);
+      deck[index].learned = value; // 単語帳の「覚えた」にも記録する
+      saveWordbooks();
       playSound(value ? "correct" : "wrong");
       next();
     }

@@ -742,3 +742,9 @@ textarea.text-input { resize: vertical; min-height: 4.5em; line-height: 1.5; }
 .glossary-selects { margin-top: 10px; }
 .glossary-detail .field-label { display: block; margin-top: 8px; }
 .glossary-play { margin-top: 10px; }
+
+/* 単語カードの検索・覚えた単語 */
+.wb-filter { display: grid; gap: 8px; margin-bottom: 10px; }
+.wb-filter .search { margin: 0; }
+.wb-filter .field-hint { margin: 0; }
+.manage-item.is-learned { border-color: var(--correct); }
