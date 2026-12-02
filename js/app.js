@@ -110,6 +110,28 @@
     for (const name of entry.categories || []) findOrAdd(entry.genre, name);
   }
 
+  // 並び替え：ジャンル・カテゴリ・用語の並び順を自分で変えられる。並び順はブラウザに名前で保存する。
+  // 保存した並びにない（後から追加された）ものは、元の順のまま後ろに付く
+  const ORDER_KEY = "remember.order";
+  const savedOrder = loadJSON(ORDER_KEY, {});
+  GENRES.forEach((g, i) => {
+    g.origIndex = i;
+    g.categories.forEach((c, j) => {
+      c.origIndex = j;
+      c.terms.forEach((t, k) => { t.origIndex = k; });
+    });
+  });
+  function sortByOrder(list, key) {
+    const names = savedOrder[key] || [];
+    const rank = (x) => { const i = names.indexOf(x.name); return i >= 0 ? i : names.length + x.origIndex; };
+    list.sort((a, b) => rank(a) - rank(b));
+  }
+  sortByOrder(GENRES, "genres");
+  for (const g of GENRES) {
+    sortByOrder(g.categories, `cat:${g.name}`);
+    for (const c of g.categories) sortByOrder(c.terms, `term:${g.name}/${c.name}`);
+  }
+
   function levelOf(item) {
     return [1, 2, 3, 4, 5].includes(item.level) ? item.level : 0;
   }
@@ -419,9 +441,82 @@
     return el("section", {}, [search, termViewBar(renderResults), results]);
   }
 
+  // 一覧の見出し。右側に「並び替え」ボタンを付ける（並べるものが2つ以上あるときだけ）
+  function listHead(text, title, list, key) {
+    return el("div", { class: "list-head" }, [
+      el("h2", { text }),
+      list.length > 1
+        ? el("button", { type: "button", class: "small-btn", text: "並び替え", onclick: () => go(reorderScreen, title, list, key) })
+        : null,
+    ]);
+  }
+
+  // 並び替えの画面。↑ ↓ ボタンか、行のドラッグで並べ替える。変えるたびに保存する
+  function reorderScreen(title, list, key) {
+    const root = el("section");
+    let dragFrom = null;
+
+    function save() {
+      savedOrder[key] = list.map((x) => x.name);
+      saveJSON(ORDER_KEY, savedOrder);
+    }
+    function move(from, to) {
+      if (to < 0 || to >= list.length || from === to) return;
+      const [x] = list.splice(from, 1);
+      list.splice(to, 0, x);
+      save();
+      render();
+      root.querySelectorAll(".reorder-item")[to]?.classList.add("moved");
+    }
+
+    function render() {
+      setChildren(root,
+        el("h2", { text: `${title}の並び替え` }),
+        el("p", { class: "lead", text: "↑ ↓ ボタンか、行をドラッグして並べ替えます。並び順はこのブラウザに保存されます。" }),
+        el("div", { class: "reorder-list" }, list.map((x, i) => {
+          const row = el("div", { class: "reorder-item", draggable: "true" }, [
+            el("span", { class: "reorder-handle", text: "⋮⋮", "aria-hidden": "true" }),
+            el("span", { class: "reorder-name", text: x.name }),
+            el("button", { type: "button", class: "small-btn", text: "↑", title: "1つ上へ", "aria-label": `${x.name}を1つ上へ`, disabled: i === 0, onclick: () => move(i, i - 1) }),
+            el("button", { type: "button", class: "small-btn", text: "↓", title: "1つ下へ", "aria-label": `${x.name}を1つ下へ`, disabled: i === list.length - 1, onclick: () => move(i, i + 1) }),
+          ]);
+          row.addEventListener("dragstart", (e) => {
+            dragFrom = i;
+            e.dataTransfer.effectAllowed = "move";
+            row.classList.add("dragging");
+          });
+          row.addEventListener("dragend", () => row.classList.remove("dragging"));
+          row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("drop-target"); });
+          row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
+          row.addEventListener("drop", (e) => {
+            e.preventDefault();
+            if (dragFrom !== null) move(dragFrom, i);
+            dragFrom = null;
+          });
+          return row;
+        })),
+        el("div", { class: "actions" }, [
+          el("button", { type: "button", class: "primary-btn", text: "完了", onclick: back }),
+          el("button", {
+            type: "button", class: "secondary-btn", text: "元の順に戻す",
+            onclick: () => {
+              delete savedOrder[key];
+              saveJSON(ORDER_KEY, savedOrder);
+              list.sort((a, b) => a.origIndex - b.origIndex);
+              render();
+            },
+          }),
+        ])
+      );
+    }
+
+    render();
+    return root;
+  }
+
   function genreSection() {
     return el("div", {}, [
-      el("h2", { text: "ジャンルを選ぶ" }),
+      listHead("ジャンルを選ぶ", "ジャンル", GENRES, "genres"),
       el("p", { class: "lead", text: "用語のジャンルを選んでください。" }),
       GENRES.length
         ? el("div", { class: "list" }, GENRES.map((g) => {
@@ -573,7 +668,7 @@
 
   function categoryScreen(genre) {
     return el("section", {}, [
-      el("h2", { text: genre.name }),
+      listHead(genre.name, `${genre.name} のカテゴリ`, genre.categories, `cat:${genre.name}`),
       el("p", { class: "lead", text: "カテゴリを選んでください。" }),
       el("div", { class: "list" }, genre.categories.map((c) =>
         listItem(c.name, `${c.terms.length}語`, () => go(termScreen, genre, c))
@@ -598,7 +693,7 @@
     search.addEventListener("input", () => { query = search.value; render(); });
     render();
     return el("section", {}, [
-      el("h2", { text: category.name }),
+      listHead(category.name, `${category.name} の用語`, category.terms, `term:${genre.name}/${category.name}`),
       search,
       termViewBar(render),
       listArea,
