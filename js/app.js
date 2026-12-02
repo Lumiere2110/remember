@@ -814,6 +814,144 @@
     });
   }
 
+  // 回答中に使うメモ帳。キーボードで書く「テキスト」と、マウスや指で書く「手書き」がある。
+  // 1回のクイズの間だけ内容を残し、問題を移動しても消えない（計算用紙のように、クイズを終えると消える）。
+  // panel は画面を描き直すたびに root に付け直し、button() は下のボタン列に置く
+  function memoPad() {
+    let open = false;
+    let mode = "text";
+    let tool = "pen";
+    let toggleBtn = null;
+
+    const textarea = el("textarea", { class: "memo-text", placeholder: "計算や気づいたことを自由に書けます", spellcheck: "false" });
+    const canvas = el("canvas", { class: "memo-canvas" });
+    const ctx = canvas.getContext("2d");
+    const canvasWrap = el("div", { class: "memo-canvas-wrap" }, [canvas]);
+
+    // 手書き：キャンバスの大きさを表示サイズに合わせる。描いた内容は引き継ぐ
+    function fitCanvas() {
+      const ratio = window.devicePixelRatio || 1;
+      const w = Math.round(canvasWrap.clientWidth * ratio);
+      const h = Math.round(canvasWrap.clientHeight * ratio);
+      if (!w || !h || (w === canvas.width && h === canvas.height)) return;
+      const copy = document.createElement("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      if (canvas.width && canvas.height) copy.getContext("2d").drawImage(canvas, 0, 0);
+      canvas.width = w;
+      canvas.height = h;
+      ctx.drawImage(copy, 0, 0);
+    }
+    new ResizeObserver(fitCanvas).observe(canvasWrap);
+
+    let drawing = false;
+    function point(e) {
+      const r = canvas.getBoundingClientRect();
+      return [(e.clientX - r.left) * (canvas.width / r.width), (e.clientY - r.top) * (canvas.height / r.height)];
+    }
+    canvas.addEventListener("pointerdown", (e) => {
+      drawing = true;
+      canvas.setPointerCapture(e.pointerId);
+      const ratio = window.devicePixelRatio || 1;
+      ctx.globalCompositeOperation = tool === "eraser" ? "destination-out" : "source-over";
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#000";
+      ctx.lineWidth = (tool === "eraser" ? 18 : 2.5) * ratio;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(...point(e));
+      ctx.lineTo(...point(e)); // クリックしただけでも点が残るように
+      ctx.stroke();
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!drawing) return;
+      ctx.lineTo(...point(e));
+      ctx.stroke();
+    });
+    const endDraw = () => { drawing = false; };
+    canvas.addEventListener("pointerup", endDraw);
+    canvas.addEventListener("pointercancel", endDraw);
+
+    const modeBtns = el("div", { class: "memo-modes" });
+    const toolBtns = el("div", { class: "memo-tools" });
+    const body = el("div", { class: "memo-body" });
+
+    function renderPanel() {
+      setChildren(modeBtns, ...[["text", "テキスト"], ["draw", "手書き"]].map(([value, label]) =>
+        el("button", {
+          type: "button", class: `memo-mode${mode === value ? " active" : ""}`, text: label,
+          onclick: () => { mode = value; renderPanel(); if (mode === "text") textarea.focus(); },
+        })
+      ));
+      setChildren(toolBtns,
+        mode === "draw"
+          ? el("span", { class: "memo-tool-group" }, [["pen", "ペン"], ["eraser", "消しゴム"]].map(([value, label]) =>
+              el("button", {
+                type: "button", class: `memo-tool${tool === value ? " active" : ""}`, text: label,
+                onclick: () => { tool = value; renderPanel(); },
+              })
+            ))
+          : null,
+        el("button", {
+          type: "button", class: "memo-tool", text: "全部消す",
+          onclick: () => {
+            if (mode === "text") { textarea.value = ""; textarea.focus(); }
+            else ctx.clearRect(0, 0, canvas.width, canvas.height);
+          },
+        })
+      );
+      setChildren(body, mode === "text" ? textarea : canvasWrap);
+      if (mode === "draw") fitCanvas();
+    }
+
+    // 見出しをドラッグしてメモ帳を動かせる
+    const head = el("div", { class: "memo-head" }, [
+      el("span", { class: "memo-title", text: "メモ" }),
+      modeBtns,
+      el("button", { type: "button", class: "memo-close", title: "メモを閉じる", text: "×", onclick: () => toggle() }),
+    ]);
+    const panel = el("div", { class: "memo-panel", hidden: true }, [head, body, toolBtns]);
+    head.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button")) return;
+      const r = panel.getBoundingClientRect();
+      const dx = e.clientX - r.left;
+      const dy = e.clientY - r.top;
+      head.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        const left = Math.min(Math.max(0, ev.clientX - dx), window.innerWidth - r.width);
+        const top = Math.min(Math.max(0, ev.clientY - dy), window.innerHeight - r.height);
+        Object.assign(panel.style, { left: `${left}px`, top: `${top}px`, right: "auto", bottom: "auto" });
+      };
+      const up = () => {
+        head.removeEventListener("pointermove", move);
+        head.removeEventListener("pointerup", up);
+      };
+      head.addEventListener("pointermove", move);
+      head.addEventListener("pointerup", up);
+    });
+
+    function toggle() {
+      open = !open;
+      panel.hidden = !open;
+      if (toggleBtn) {
+        toggleBtn.textContent = open ? "メモを閉じる" : "メモ";
+        toggleBtn.classList.toggle("active", open);
+      }
+      if (open) {
+        renderPanel();
+        if (mode === "text") textarea.focus();
+      }
+    }
+
+    return {
+      panel,
+      button() {
+        toggleBtn = navButton(open ? "メモを閉じる" : "メモ", toggle, { extraClass: `memo-toggle${open ? " active" : ""}` });
+        return toggleBtn;
+      },
+    };
+  }
+
   // 本番形式：全問に答えてから「試験終了」で採点する
   function examQuiz(source, questions, settings) {
     // 選択肢の並びは問題ごとに最初に1回だけ決める（前後に移動しても変わらない）
@@ -823,6 +961,7 @@
     let finished = false;
     const root = el("section", { class: "cbt-screen" });
     const timeLabel = el("span", { class: "cbt-time" });
+    const memo = memoPad();
 
     function finish() {
       if (finished) return;
@@ -920,10 +1059,12 @@
           navButton("◀ 前の問題", () => moveTo(index - 1), { key: "prev", disabled: isFirst }),
           navButton(showList ? "問題一覧を閉じる" : "問題一覧", () => { showList = !showList; render(); }, { extraClass: "list-toggle" }),
           navButton("次の問題 ▶", () => moveTo(index + 1), { key: "next", disabled: isLast, primary: !isLast }),
+          memo.button(),
           el("span", { class: "spacer" }),
           navButton("試験終了", confirmFinish, { primary: isLast, extraClass: "finish" }),
         ],
       }));
+      root.append(memo.panel);
     }
 
     // 時間。制限ありなら「1問あたりの時間 × 問題数」（テストでは試験ごとの時間）から減らしていき、
@@ -962,6 +1103,7 @@
     const deadline = settings.totalMs ? quizStart + settings.totalMs : 0;
     let warned = false;
     let ended = false;
+    const memo = memoPad();
     if (settings.exam) playSound("start");
 
     // 結果画面へ。まだ答えていない問題は未回答（不正解）にする
@@ -1043,10 +1185,12 @@
                 if (confirm("試験を終了して採点しますか？\nまだ答えていない問題は不正解になります。")) finishNow();
               }, { extraClass: "finish" })
             : null,
+          memo.button(),
           el("span", { class: "spacer" }),
           nextBtn,
         ],
       }));
+      root.append(memo.panel);
 
       // 時間。1問ごとの制限時間（練習）、試験全体の制限時間（テスト）、経過時間（制限なしのテスト）
       if (!settings.timeLimit && !deadline && !settings.exam) return;
