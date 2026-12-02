@@ -545,8 +545,8 @@ section > .term-explain:first-of-type { margin: 0 0 16px; }
   .nav-btn { padding: 8px 12px; }
 }
 
-/* 回答中のメモ帳。右下に浮かべて表示し、見出しをドラッグで動かせる */
-.nav-btn.memo-toggle.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+/* 回答中のメモ帳・電卓。画面の上に浮かべて表示し、見出しをドラッグで動かせる */
+.nav-btn.tool-toggle.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .memo-panel {
   position: fixed;
   right: 16px;
@@ -627,9 +627,47 @@ section > .term-explain:first-of-type { margin: 0 0 16px; }
   background: var(--bg);
 }
 .memo-tools > :last-child { margin-left: auto; }
+/* 電卓。メモ帳と重ならないよう左下に出す */
+.memo-panel.calc-panel { left: 16px; right: auto; width: 280px; min-width: 0; height: auto; min-height: 0; resize: none; }
+.calc-display {
+  padding: 10px 12px 6px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+}
+.calc-history { min-height: 1.3em; color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.calc-history.error { color: var(--wrong); }
+.calc-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px; background: var(--bg); }
+.calc-key {
+  padding: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.calc-key:hover { border-color: var(--accent); }
+.calc-key.fn { color: var(--muted); }
+.calc-key.op { color: var(--accent); }
+.calc-key.eq { grid-column: span 3; border-color: var(--accent); background: var(--accent); color: #fff; }
+
 @media (max-width: 600px) {
-  /* スマホでは画面の下側いっぱいに表示する */
+  /* スマホではメモ帳は画面の下側いっぱい、電卓は上側に表示する */
   .memo-panel { left: 8px; right: 8px; bottom: 8px; width: auto; height: 45vh; resize: none; }
+  .memo-panel.calc-panel { top: 8px; bottom: auto; left: 8px; right: 8px; width: auto; height: auto; }
+  .calc-key { padding: 8px 0; }
 }
 
 /* ---------- タイトル画面 ---------- */

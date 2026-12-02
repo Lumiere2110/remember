@@ -819,13 +819,10 @@
   }
 
   // 回答中に使うメモ帳。キーボードで書く「テキスト」と、マウスや指で書く「手書き」がある。
-  // 1回のクイズの間だけ内容を残し、問題を移動しても消えない（計算用紙のように、クイズを終えると消える）。
-  // panel は画面を描き直すたびに root に付け直し、button() は下のボタン列に置く
+  // 1回のクイズの間だけ内容を残し、問題を移動しても消えない（計算用紙のように、クイズを終えると消える）
   function memoPad() {
-    let open = false;
     let mode = "text";
     let tool = "pen";
-    let toggleBtn = null;
 
     const textarea = el("textarea", { class: "memo-text", placeholder: "計算や気づいたことを自由に書けます", spellcheck: "false" });
     const canvas = el("canvas", { class: "memo-canvas" });
@@ -908,13 +905,142 @@
       if (mode === "draw") fitCanvas();
     }
 
-    // 見出しをドラッグしてメモ帳を動かせる
-    const head = el("div", { class: "memo-head" }, [
-      el("span", { class: "memo-title", text: "メモ" }),
-      modeBtns,
-      el("button", { type: "button", class: "memo-close", title: "メモを閉じる", text: "×", onclick: () => toggle() }),
+    return floatingTool({
+      name: "メモ",
+      headExtra: modeBtns,
+      children: [body, toolBtns],
+      onOpen: () => {
+        renderPanel();
+        if (mode === "text") textarea.focus();
+      },
+    });
+  }
+
+  // 回答中に使う電卓。ボタンかキーボードで式を入力し、「=」か Enter で計算する。
+  // + − × ÷ のほか、かっこ、べき乗（^）、割った余り（mod）が使える。計算の履歴はクイズの間だけ残る
+  function calcPad() {
+    const input = el("input", {
+      type: "text", class: "calc-input", placeholder: "0", spellcheck: "false", autocomplete: "off",
+      "aria-label": "計算式",
+    });
+    const history = el("div", { class: "calc-history" });
+
+    function insert(text) {
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      input.setRangeText(text, start, end, "end");
+      input.focus();
+    }
+
+    function calculate() {
+      const expr = input.value.trim();
+      if (!expr) return;
+      try {
+        const result = String(Number(evaluateExpression(expr).toPrecision(15)));
+        history.classList.remove("error");
+        history.textContent = `${expr} =`;
+        input.value = result;
+      } catch (err) {
+        history.classList.add("error");
+        history.textContent = err.message;
+      }
+      input.focus();
+    }
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); calculate(); }
+    });
+
+    const key = (label, onclick, cls = "") => el("button", { type: "button", class: `calc-key ${cls}`, text: label, onclick });
+    const ins = (label, text = label, cls = "") => key(label, () => insert(text), cls);
+    const keys = el("div", { class: "calc-keys" }, [
+      key("C", () => { input.value = ""; history.textContent = ""; history.classList.remove("error"); input.focus(); }, "fn"),
+      key("⌫", () => {
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        if (start === end && start > 0) input.setRangeText("", start - 1, end, "end");
+        else input.setRangeText("", start, end, "end");
+        input.focus();
+      }, "fn"),
+      ins("(", "(", "fn"), ins(")", ")", "fn"),
+      ins("7"), ins("8"), ins("9"), ins("÷", "÷", "op"),
+      ins("4"), ins("5"), ins("6"), ins("×", "×", "op"),
+      ins("1"), ins("2"), ins("3"), ins("−", "−", "op"),
+      ins("0"), ins("."), ins("^", "^", "op"), ins("+", "+", "op"),
+      ins("mod", " mod ", "op"),
+      key("=", calculate, "eq"),
     ]);
-    const panel = el("div", { class: "memo-panel", hidden: true }, [head, body, toolBtns]);
+
+    return floatingTool({
+      name: "電卓",
+      children: [el("div", { class: "calc-display" }, [history, input]), keys],
+      extraClass: "calc-panel",
+      onOpen: () => input.focus(),
+    });
+  }
+
+  // 電卓の式を計算する（eval は使わない）。優先順位は ^ ＞ 単項の − ＞ × ÷ mod ＞ + −。^ は右から計算する
+  function evaluateExpression(text) {
+    const src = text.replace(/×/g, "*").replace(/÷/g, "/").replace(/[−–]/g, "-").replace(/\s+/g, "");
+    const tokens = src.match(/\d+\.?\d*|\.\d+|mod|[-+*/^()]/gi) || [];
+    if (tokens.join("") !== src) throw new Error("使えない文字が入っています");
+    let i = 0;
+    const peek = () => (tokens[i] || "").toLowerCase();
+    const fail = () => { throw new Error("式が正しくありません"); };
+
+    function sum() {
+      let v = product();
+      while (peek() === "+" || peek() === "-") v = tokens[i++] === "+" ? v + product() : v - product();
+      return v;
+    }
+    function product() {
+      let v = unary();
+      while (["*", "/", "mod"].includes(peek())) {
+        const op = tokens[i++].toLowerCase();
+        const r = unary();
+        v = op === "*" ? v * r : op === "/" ? v / r : ((v % r) + r) % r;
+      }
+      return v;
+    }
+    function unary() {
+      if (peek() === "-") { i++; return -unary(); }
+      if (peek() === "+") { i++; return unary(); }
+      return power();
+    }
+    function power() {
+      const base = primary();
+      if (peek() === "^") { i++; return base ** unary(); }
+      return base;
+    }
+    function primary() {
+      const t = tokens[i++];
+      if (t === "(") {
+        const v = sum();
+        if (tokens[i++] !== ")") fail();
+        return v;
+      }
+      if (t !== undefined && /^[\d.]/.test(t)) return parseFloat(t);
+      return fail();
+    }
+
+    const value = sum();
+    if (i !== tokens.length) fail();
+    if (!Number.isFinite(value)) throw new Error("計算できません（0 で割った など）");
+    return value;
+  }
+
+  // メモ帳や電卓のように、画面の上に浮かべて使う道具。見出しをドラッグして動かせる。
+  // panel は画面を描き直すたびに root に付け直し、button() は下のボタン列に置く
+  function floatingTool({ name, headExtra, children, extraClass = "", onOpen }) {
+    let open = false;
+    let toggleBtn = null;
+
+    const head = el("div", { class: "memo-head" }, [
+      el("span", { class: "memo-title", text: name }),
+      headExtra,
+      el("button", { type: "button", class: "memo-close", title: `${name}を閉じる`, text: "×", onclick: () => toggle() }),
+    ]);
+    const panel = el("div", { class: `memo-panel ${extraClass}`, hidden: true }, [head, ...children]);
     head.addEventListener("pointerdown", (e) => {
       if (e.target.closest("button")) return;
       const r = panel.getBoundingClientRect();
@@ -938,19 +1064,16 @@
       open = !open;
       panel.hidden = !open;
       if (toggleBtn) {
-        toggleBtn.textContent = open ? "メモを閉じる" : "メモ";
+        toggleBtn.textContent = open ? `${name}を閉じる` : name;
         toggleBtn.classList.toggle("active", open);
       }
-      if (open) {
-        renderPanel();
-        if (mode === "text") textarea.focus();
-      }
+      if (open) onOpen?.();
     }
 
     return {
       panel,
       button() {
-        toggleBtn = navButton(open ? "メモを閉じる" : "メモ", toggle, { extraClass: `memo-toggle${open ? " active" : ""}` });
+        toggleBtn = navButton(open ? `${name}を閉じる` : name, toggle, { extraClass: `tool-toggle${open ? " active" : ""}` });
         return toggleBtn;
       },
     };
@@ -966,6 +1089,7 @@
     const root = el("section", { class: "cbt-screen" });
     const timeLabel = el("span", { class: "cbt-time" });
     const memo = memoPad();
+    const calc = calcPad();
 
     function finish() {
       if (finished) return;
@@ -1064,11 +1188,12 @@
           navButton(showList ? "問題一覧を閉じる" : "問題一覧", () => { showList = !showList; render(); }, { extraClass: "list-toggle" }),
           navButton("次の問題 ▶", () => moveTo(index + 1), { key: "next", disabled: isLast, primary: !isLast }),
           memo.button(),
+          calc.button(),
           el("span", { class: "spacer" }),
           navButton("試験終了", confirmFinish, { primary: isLast, extraClass: "finish" }),
         ],
       }));
-      root.append(memo.panel);
+      root.append(memo.panel, calc.panel);
     }
 
     // 時間。制限ありなら「1問あたりの時間 × 問題数」（テストでは試験ごとの時間）から減らしていき、
@@ -1108,6 +1233,7 @@
     let warned = false;
     let ended = false;
     const memo = memoPad();
+    const calc = calcPad();
     if (settings.exam) playSound("start");
 
     // 結果画面へ。まだ答えていない問題は未回答（不正解）にする
@@ -1190,11 +1316,12 @@
               }, { extraClass: "finish" })
             : null,
           memo.button(),
+          calc.button(),
           el("span", { class: "spacer" }),
           nextBtn,
         ],
       }));
-      root.append(memo.panel);
+      root.append(memo.panel, calc.panel);
 
       // 時間。1問ごとの制限時間（練習）、試験全体の制限時間（テスト）、経過時間（制限なしのテスト）
       if (!settings.timeLimit && !deadline && !settings.exam) return;
