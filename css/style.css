@@ -627,6 +627,12 @@ section > .term-explain:first-of-type { margin: 0 0 16px; }
   background: var(--bg);
 }
 .memo-tools > :last-child { margin-left: auto; }
+/* 略称の用語の正式名称（一覧で用語名の後ろに小さく表示） */
+.full-name { color: var(--muted); font-size: 0.85em; font-weight: 400; }
+.review-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 4px; }
+.review-meta .level-badge { margin: 0; }
+.review-term { color: var(--muted); font-size: 0.85rem; }
+
 /* 一覧の見出し（右に「並び替え」ボタン） */
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .list-head h2 { margin: 0; }

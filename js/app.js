@@ -156,6 +156,14 @@
     if (!term.level) console.warn(`用語「${term.name}」のレベルが data/levels.js にありません`);
   }
 
+  // 略称の用語の正式名称（data/fullnames.js）。一覧・出題の設定・結果の画面で括弧書きする
+  const FULL_NAMES = window.TERM_FULL_NAMES || {};
+  for (const term of TERMS) term.fullName = FULL_NAMES[term.name] || "";
+  for (const name of Object.keys(FULL_NAMES)) {
+    if (!TERMS.some((t) => t.name === name)) console.warn(`data/fullnames.js の「${name}」に当たる用語がありません`);
+  }
+  const termTitle = (term) => (term.fullName ? `${term.name}（${term.fullName}）` : term.name);
+
   function termLevelBadge(term) {
     const l = TERM_LEVELS.find((x) => x.value === term.level);
     if (!l) return null;
@@ -401,6 +409,7 @@
     const n = term.items.length;
     const label = el("span", { class: "term-label" }, [
       term.name,
+      term.fullName ? el("span", { class: "full-name", text: `（${term.fullName}）` }) : null,
       termLevelBadge(term),
       isLearned(term) ? el("span", { class: "learned-mark", text: "✓ 覚えた" }) : null,
     ]);
@@ -832,7 +841,7 @@
     );
 
     return el("section", {}, [
-      el("h2", { text: source.title }),
+      el("h2", { text: source.term ? termTitle(source.term) : source.title }),
       lead,
       termExplanation(source.term),
       el("div", { class: "card" }, [
@@ -1496,7 +1505,7 @@
     const review = results.map((r) => {
       const q = r.question;
       return el("div", { class: `review-item ${r.correct ? "" : "wrong"}` }, [
-        levelBadge(q),
+        el("div", { class: "review-meta" }, [levelBadge(q), el("span", { class: "review-term", text: termTitle(q.term) })]),
         el("p", { class: "q", text: `${r.correct ? "○" : "×"} ${q.question}` }),
         el("p", {
           class: "a",
@@ -1517,7 +1526,7 @@
       : settings;
 
     return el("section", {}, [
-      el("h2", { text: `${source.title} の結果` }),
+      el("h2", { text: `${source.term ? termTitle(source.term) : source.title} の結果` }),
       settings.exam
         ? examScoreCard(settings.exam, results)
         : el("div", { class: "card score" }, [

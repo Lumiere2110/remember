@@ -1,0 +1,117 @@
+// 略称の用語の正式名称。用語の一覧・出題の設定・結果の画面で「DNS（Domain Name System）」のように括弧書きで表示する。
+// 用語名の一部だけが略称のもの（MACアドレスなど）は「MAC：Media Access Control」のように、どの部分の正式名称かを書く。
+// すべてのデータファイルの後、app.js の前に読み込む。用語名がどの用語とも一致しないときはコンソールに警告を出す。
+window.TERM_FULL_NAMES = {
+  // ハードウェア・基礎理論
+  CPU: "Central Processing Unit",
+  GPU: "Graphics Processing Unit",
+  RAID: "Redundant Arrays of Inexpensive Disks",
+  USB: "Universal Serial Bus",
+  HDMI: "High-Definition Multimedia Interface",
+  DMA: "Direct Memory Access",
+  SSD: "Solid State Drive",
+  MIPS: "Million Instructions Per Second",
+  RISC: "Reduced Instruction Set Computer",
+  BNF: "Backus-Naur Form",
+  "NAND回路": "NAND：NOT AND",
+  "QRコード": "QR：Quick Response",
+
+  // ソフトウェア・信頼性
+  OS: "Operating System",
+  OSS: "Open Source Software",
+  LRU: "Least Recently Used",
+  MTBF: "Mean Time Between Failures",
+  MTTR: "Mean Time To Repair",
+  NAS: "Network Attached Storage",
+
+  // ネットワーク
+  TCP: "Transmission Control Protocol",
+  UDP: "User Datagram Protocol",
+  DNS: "Domain Name System",
+  DHCP: "Dynamic Host Configuration Protocol",
+  NAT: "Network Address Translation",
+  ARP: "Address Resolution Protocol",
+  VLAN: "Virtual LAN",
+  VPN: "Virtual Private Network",
+  IPv6: "Internet Protocol version 6",
+  HTTP: "HyperText Transfer Protocol",
+  TLS: "Transport Layer Security",
+  ICMP: "Internet Control Message Protocol",
+  SMTP: "Simple Mail Transfer Protocol",
+  POP3: "Post Office Protocol version 3",
+  SNMP: "Simple Network Management Protocol",
+  NTP: "Network Time Protocol",
+  CIDR: "Classless Inter-Domain Routing",
+  "CSMA/CD": "Carrier Sense Multiple Access with Collision Detection",
+  "IPアドレス": "IP：Internet Protocol",
+  "MACアドレス": "MAC：Media Access Control",
+  "OSI参照モデル": "OSI：Open Systems Interconnection",
+  "無線LAN": "LAN：Local Area Network",
+  "LAN間接続装置": "LAN：Local Area Network",
+
+  // セキュリティ
+  PKI: "Public Key Infrastructure",
+  CSRF: "Cross-Site Request Forgery",
+  WAF: "Web Application Firewall",
+  IDS: "Intrusion Detection System",
+  DMZ: "DeMilitarized Zone",
+  ISMS: "Information Security Management System",
+  AES: "Advanced Encryption Standard",
+  "DoS攻撃": "DoS：Denial of Service",
+  "DNSキャッシュポイズニング": "DNS：Domain Name System",
+  "SEOポイズニング": "SEO：Search Engine Optimization",
+  "SQLインジェクション": "SQL：Structured Query Language",
+
+  // データベース
+  SQL: "Structured Query Language",
+  NoSQL: "Not only SQL",
+  "ACID特性": "Atomicity・Consistency・Isolation・Durability",
+
+  // アルゴリズム
+  "KMP法": "Knuth-Morris-Pratt",
+  "AVL木": "Adelson-Velsky and Landis",
+
+  // 開発技術・マネジメント
+  XP: "eXtreme Programming",
+  DevOps: "Development and Operations",
+  UML: "Unified Modeling Language",
+  WBS: "Work Breakdown Structure",
+  EVM: "Earned Value Management",
+  PMBOK: "Project Management Body of Knowledge",
+  ITIL: "Information Technology Infrastructure Library",
+  SLA: "Service Level Agreement",
+  BCP: "Business Continuity Plan",
+  "RACIチャート": "Responsible・Accountable・Consulted・Informed",
+
+  // 戦略・企業活動
+  MOT: "Management of Technology",
+  PPM: "Product Portfolio Management",
+  CRM: "Customer Relationship Management",
+  ERP: "Enterprise Resource Planning",
+  SCM: "Supply Chain Management",
+  SFA: "Sales Force Automation",
+  RPA: "Robotic Process Automation",
+  BPR: "Business Process Reengineering",
+  SOA: "Service Oriented Architecture",
+  RFID: "Radio Frequency Identification",
+  RFP: "Request For Proposal",
+  BYOD: "Bring Your Own Device",
+  OEM: "Original Equipment Manufacturing",
+  "M&A": "Mergers and Acquisitions",
+  ROE: "Return On Equity",
+  ROI: "Return On Investment",
+  KPI: "Key Performance Indicator",
+  CSR: "Corporate Social Responsibility",
+  CIO: "Chief Information Officer",
+  DX: "Digital Transformation",
+  "SWOT分析": "Strengths・Weaknesses・Opportunities・Threats",
+  "PDCAサイクル": "Plan・Do・Check・Act",
+  "POSシステム": "POS：Point Of Sale",
+
+  // クラウド・新技術
+  IoT: "Internet of Things",
+  SaaS: "Software as a Service",
+  PaaS: "Platform as a Service",
+  IaaS: "Infrastructure as a Service",
+  "生成AI": "AI：Artificial Intelligence",
+};
