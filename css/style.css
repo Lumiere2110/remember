@@ -345,6 +345,7 @@ input[type="number"] {
 .level-badge.lv2 { color: var(--accent); }
 .level-badge.lv3 { color: var(--fav); }
 .level-badge.lv4 { color: var(--wrong); }
+.level-badge.lv5 { color: #9b6dff; background: color-mix(in srgb, #9b6dff 12%, transparent); }
 .review-item .level-badge { margin-bottom: 4px; }
 .segmented button:disabled { opacity: 0.45; cursor: default; }
 

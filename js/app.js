@@ -12,12 +12,13 @@
 
   const TIME_OPTIONS = [0, 10, 20, 30, 60]; // 0 = 制限なし
 
-  // 難易度。問題の level に 1〜4 を書く。書いていない問題は「未設定」(0)
+  // 難易度。問題の level に 1〜5 を書く。書いていない問題は「未設定」(0)
   const LEVELS = [
     { value: 1, label: "Lv.1", desc: "ITパスポート" },
     { value: 2, label: "Lv.2", desc: "基本情報技術者" },
     { value: 3, label: "Lv.3", desc: "応用情報技術者" },
     { value: 4, label: "Lv.4", desc: "それ以上の難問" },
+    { value: 5, label: "Lv.5", desc: "最難関" },
     { value: 0, label: "未設定", desc: "難易度なし" },
   ];
   // mode: "exam" = 最後にまとめて採点（本番形式） / "instant" = 1問ずつ答え合わせ
@@ -110,7 +111,7 @@
   }
 
   function levelOf(item) {
-    return [1, 2, 3, 4].includes(item.level) ? item.level : 0;
+    return [1, 2, 3, 4, 5].includes(item.level) ? item.level : 0;
   }
 
   function levelBadge(item) {
@@ -610,8 +611,10 @@
   function settingsScreen(source) {
     const settings = { ...DEFAULT_SETTINGS, ...loadJSON(SETTINGS_KEY, {}) };
     let tagFilter = null; // null = すべて
-    // 難易度は複数選べる。前回選んだ難易度を引き継ぐ
-    const levels = new Set(settings.levels || LEVELS.map((l) => l.value));
+    // 難易度は複数選べる。前回選んだ難易度を引き継ぐ。
+    // Lv.5 を追加する前に保存した設定には 5 が入っていないので、そのときは Lv.5 も選んだ状態にする
+    const savedLevels = settings.levels && settings.levelsV !== 5 ? [...settings.levels, 5] : settings.levels;
+    const levels = new Set(savedLevels || LEVELS.map((l) => l.value));
     const filtered = () =>
       source.items.filter((i) => (!tagFilter || hasTag(i, tagFilter)) && levels.has(levelOf(i)));
 
@@ -718,6 +721,7 @@
         ? 0
         : Math.min(items.length, Math.max(1, parseInt(countInput.value, 10) || items.length));
       settings.levels = [...levels];
+      settings.levelsV = 5; // Lv.5 がある状態で保存した印
       saveJSON(SETTINGS_KEY, settings);
       go(quizScreen, source, pickQuestions(items, settings), settings);
     }
