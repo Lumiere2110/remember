@@ -1497,6 +1497,12 @@
 
   // ---------- 結果 ----------
 
+  // タイトル画面に戻る（ブラウザの履歴もタイトルまで戻す）
+  function goTitle() {
+    if (history.length > 1) window.history.go(1 - history.length);
+  }
+  const titleBtn = () => el("button", { class: "secondary-btn", type: "button", text: "タイトルに戻る", onclick: goTitle });
+
   function resultScreen(source, results, settings) {
     const correctCount = results.filter((r) => r.correct).length;
     const wrongQuestions = results.filter((r) => !r.correct).map((r) => r.question);
@@ -1518,6 +1524,43 @@
           : null,
         tagEditor(q),
       ]);
+    });
+
+    // 出題された用語（出てきた順）。ここで「覚えた」の印を付け外しできる
+    const termStats = new Map(); // 用語 → { total, correct }
+    for (const r of results) {
+      const s = termStats.get(r.question.term) || { total: 0, correct: 0 };
+      s.total++;
+      if (r.correct) s.correct++;
+      termStats.set(r.question.term, s);
+    }
+    const learnedCountLine = el("p", { class: "lead" });
+    const renderLearnedCount = () => {
+      const n = [...termStats.keys()].filter(isLearned).length;
+      learnedCountLine.textContent = `${termStats.size}語のうち 覚えた ${n}語。「覚えた」の印は用語集の絞り込みに使われます。`;
+    };
+    renderLearnedCount();
+    const termRows = [...termStats].map(([term, s]) => {
+      const btn = el("button", { type: "button", class: "small-btn learn-btn" });
+      const row = el("div", { class: "glossary-item" }, [
+        el("div", { class: "glossary-main" }, [
+          el("div", { class: "manage-meta" }, [termLevelBadge(term), el("span", { text: `${term.genre} ／ ${term.category}` })]),
+          el("p", { class: "glossary-name", text: termTitle(term) }),
+          el("p", { class: "field-hint", text: `${s.total}問中 ${s.correct}問 正解` }),
+        ]),
+        btn,
+      ]);
+      const paint = () => {
+        const on = isLearned(term);
+        btn.classList.toggle("on", on);
+        btn.textContent = on ? "✓ 覚えた" : "覚えた";
+        btn.title = on ? "「覚えた」を外す" : "覚えた用語にする";
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        row.classList.toggle("is-learned", on);
+      };
+      btn.addEventListener("click", () => { toggleLearned(term); paint(); renderLearnedCount(); });
+      paint();
+      return row;
     });
 
     // テストのときは、間違えた問題を「1問ずつ答え合わせ」で練習できるようにする
@@ -1546,6 +1589,7 @@
               onclick: () => startExam(settings.exam, true),
             }),
             el("button", { class: "secondary-btn", type: "button", text: "試験の説明に戻る", onclick: back }),
+            titleBtn(),
           ]
         : [
             wrongQuestions.length
@@ -1559,7 +1603,11 @@
               onclick: () => replace(quizScreen, source, pickQuestions(results.map((r) => r.question), { ...settings, count: 0 }), settings),
             }),
             el("button", { class: "secondary-btn", type: "button", text: "設定を変える", onclick: back }),
+            titleBtn(),
           ]),
+      el("h2", { text: "出題された用語", class: "section-gap" }),
+      learnedCountLine,
+      el("div", { class: "manage-list" }, termRows),
       el("h2", { text: "振り返り", class: "section-gap" }),
       el("p", { class: "lead", text: "★やタグを付けると、練習の「タグ」からまとめて解けます。" }),
       el("div", { class: "review" }, review),
@@ -2874,9 +2922,7 @@
   // ヘッダーの「remember」を押すとタイトル画面に戻る
   const headerTitle = document.querySelector(".app-title");
   headerTitle.title = "タイトルに戻る";
-  headerTitle.addEventListener("click", () => {
-    if (history.length > 1) window.history.go(1 - history.length);
-  });
+  headerTitle.addEventListener("click", goTitle);
 
   history.push([titleScreen, []]); // 最初の画面（タイトル）はブラウザの履歴に積まない
   show();
