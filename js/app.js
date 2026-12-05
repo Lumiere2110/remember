@@ -21,8 +21,8 @@
     { value: 5, label: "Lv.5", desc: "最難関" },
     { value: 0, label: "未設定", desc: "難易度なし" },
   ];
-  // mode: "exam" = 最後にまとめて採点（本番形式） / "instant" = 1問ずつ答え合わせ
-  const DEFAULT_SETTINGS = { timeLimit: 0, count: 0, order: "sequential", mode: "exam" };
+  // mode: "instant" = 1問ずつ答え合わせ（練習の最初の設定） / "exam" = 最後にまとめて採点（本番形式）
+  const DEFAULT_SETTINGS = { timeLimit: 0, count: 0, order: "sequential", mode: "instant" };
 
   const app = document.getElementById("app");
   const backBtn = document.getElementById("back-btn");
@@ -687,10 +687,21 @@
 
   // ---------- カテゴリ・用語選択 ----------
 
+  // 「まとめて解く」ボタン。用語を1つずつ選ばずに、ジャンル・カテゴリの問題をまとめて解ける
+  function playAllButton(title, terms) {
+    const items = terms.flatMap((t) => t.items);
+    return el("button", {
+      class: "primary-btn play-all", type: "button", disabled: items.length === 0,
+      text: `▶ ${title} の問題をまとめて解く（${items.length}問）`,
+      onclick: () => go(settingsScreen, { title, items, mixed: true }),
+    });
+  }
+
   function categoryScreen(genre) {
     return el("section", {}, [
       listHead(genre.name, `${genre.name} のカテゴリ`, genre.categories, `cat:${genre.name}`),
-      el("p", { class: "lead", text: "カテゴリを選んでください。" }),
+      playAllButton(genre.name, genre.categories.flatMap((c) => c.terms)),
+      el("p", { class: "lead", text: "またはカテゴリを選んでください。" }),
       el("div", { class: "list" }, genre.categories.map((c) =>
         listItem(c.name, `${c.terms.length}語`, () => go(termScreen, genre, c))
       )),
@@ -704,7 +715,7 @@
       const q = query.trim().toLowerCase();
       const terms = category.terms.filter((t) => (!q || termSearchText(t).includes(q)) && termVisible(t));
       setChildren(listArea,
-        el("p", { class: "lead", text: `${genre.name} ／ 用語を選んでください。${terms.length} / ${category.terms.length}語を表示中` }),
+        el("p", { class: "lead", text: `${genre.name} ／ 用語を1つ選んで解くこともできます。${terms.length} / ${category.terms.length}語を表示中` }),
         terms.length
           ? el("div", { class: "list" }, terms.map((t) => termItem(t, false)))
           : el("div", { class: "empty", text: category.terms.length ? "条件に合う用語がありません。" : "このカテゴリにはまだ用語がありません。" })
@@ -715,6 +726,7 @@
     render();
     return el("section", {}, [
       listHead(category.name, `${category.name} の用語`, category.terms, `term:${genre.name}/${category.name}`),
+      playAllButton(category.name, category.terms),
       search,
       termViewBar(render),
       listArea,
@@ -846,10 +858,15 @@
     updateCount();
 
     // 採点のしかた
+    const MODE_HINTS = {
+      instant: "1問ずつ答え合わせ：答えるとすぐに正解・不正解と解説が出ます。はじめての用語の練習におすすめです。",
+      exam: "本番形式：CBT試験のように全問に答えてから「試験終了」で採点。前の問題に戻って答えを変えたり、「後で見直す」を付けたりできます。",
+    };
+    const modeHint = el("p", { class: "field-hint", text: MODE_HINTS[settings.mode] || MODE_HINTS.instant });
     const modeSeg = segmented(
-      [["exam", "最後にまとめて採点（本番形式）"], ["instant", "1問ずつ答え合わせ"]],
+      [["instant", "1問ずつ答え合わせ"], ["exam", "最後にまとめて採点（本番形式）"]],
       settings.mode,
-      (v) => { settings.mode = v; }
+      (v) => { settings.mode = v; modeHint.textContent = MODE_HINTS[v]; }
     );
 
     return el("section", {}, [
@@ -860,10 +877,7 @@
         el("div", { class: "field" }, [
           el("span", { class: "field-label", text: "採点のしかた" }),
           modeSeg,
-          el("p", {
-            class: "field-hint",
-            text: "本番形式：CBT試験のように全問に答えてから「試験終了」で採点。前の問題に戻って答えを変えたり、「後で見直す」を付けたりできます。",
-          }),
+          modeHint,
         ]),
         tagField,
         levelField,
@@ -883,7 +897,7 @@
           el("p", { class: "field-hint", text: "選択肢の並びは毎回ランダムです。" }),
         ]),
       ]),
-      el("div", { class: "actions" }, [startBtn]),
+      el("div", { class: "actions sticky-start" }, [startBtn]),
     ]);
   }
 
@@ -1342,6 +1356,7 @@
   function instantQuiz(source, questions, settings) {
     const results = [];
     let index = 0;
+    let streak = 0; // 連続正解
     const root = el("section", { class: "cbt-screen" });
     // テストで制限時間ありのときは、試験全体の残り時間で管理する（答え合わせを見ている間も減る）
     const quizStart = performance.now();
@@ -1388,6 +1403,9 @@
         const correct = selected === q.answer;
         results.push({ question: q, selected, correct, order });
         playSound(correct ? "correct" : "wrong");
+        streak = correct ? streak + 1 : 0;
+        scoreLabel.textContent = scoreText();
+        progressFill.style.width = `${(results.length / questions.length) * 100}%`;
 
         choiceBtns.forEach((btn, i) => {
           btn.disabled = true;
@@ -1396,7 +1414,7 @@
           else if (order[i] === selected) btn.classList.add("wrong");
         });
 
-        const title = correct ? "正解！" : selected === null ? "時間切れ" : "不正解";
+        const title = correct ? (streak >= 2 ? `正解！ ${streak}問連続` : "正解！") : selected === null ? "時間切れ" : "不正解";
         setChildren(
           feedbackArea,
           el("div", { class: `feedback ${correct ? "correct" : "wrong"}` }, [
@@ -1407,17 +1425,29 @@
           termExplanation(q.term)
         );
         nextBtn.disabled = false;
-        nextBtn.focus();
+        nextBtn.focus({ preventScroll: true });
+        // 答え合わせが画面の外にあるとき（スマホなど）は、見えるところまで動かす
+        const box = feedbackArea.getBoundingClientRect();
+        if (box.top > window.innerHeight - 80) feedbackArea.scrollIntoView({ behavior: "smooth", block: "start" });
       }
+
+      const scoreText = () => {
+        const ok = results.filter((r) => r.correct).length;
+        return `正解 ${ok}${streak >= 2 ? ` ・ ${streak}連続` : ""}`;
+      };
+      const scoreLabel = el("span", { class: "cbt-score", text: scoreText() });
+      const progressFill = el("div", { class: "progress-fill", style: `width:${(results.length / questions.length) * 100}%` });
 
       setChildren(root, cbtFrame({
         head: [
           el("span", { class: "cbt-num", text: `問${index + 1}` }),
           el("span", { class: "cbt-count", text: `/ ${questions.length}問` }),
           el("span", { class: "cbt-term", text: source.hideTerm ? source.title : source.mixed ? q.term.name : source.title }),
+          settings.exam ? null : scoreLabel,
           timeLabel,
         ],
         body: [
+          el("div", { class: "progress", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": questions.length, "aria-valuenow": results.length }, [progressFill]),
           settings.timeLimit ? el("div", { class: "timer" }, [timerBar]) : null,
           levelBadge(q),
           el("p", { class: "question-text", text: q.question }),
@@ -1614,7 +1644,9 @@
               class: wrongQuestions.length ? "secondary-btn" : "primary-btn", type: "button", text: "同じ問題をもう一度",
               onclick: () => replace(quizScreen, source, pickQuestions(results.map((r) => r.question), { ...settings, count: 0 }), settings),
             }),
-            el("button", { class: "secondary-btn", type: "button", text: "設定を変える", onclick: back }),
+            source.quick
+              ? el("button", { class: "secondary-btn", type: "button", text: "別の10問で遊ぶ", onclick: () => replace(quizScreen, source, quickQuestions(), settings) })
+              : el("button", { class: "secondary-btn", type: "button", text: "設定を変える", onclick: back }),
             titleBtn(),
           ]),
       el("h2", { text: "出題された用語", class: "section-gap" }),
@@ -1720,7 +1752,8 @@
 
   function titleScreen() {
     const menu = [
-      ["練習", "ジャンル・タグを選んで、自分のペースで解く", () => go(homeScreen)],
+      ["おまかせ10問", "すぐに遊べる。まだ覚えていない用語からランダムに10問（1問ずつ答え合わせ）", quickPlay],
+      ["練習", "ジャンル・カテゴリ・用語・タグを選んで、自分のペースで解く", () => go(homeScreen)],
       ["テスト", "ITパスポート・基本情報・応用情報の試験をCBT方式で受ける", () => go(examSelectScreen)],
       ["用語集", "用語を検索・絞り込みして意味を調べる。覚えた用語に印を付ける", () => go(glossaryScreen)],
       ["単語カード", "自分で単語帳を作って、カードをめくって覚える", () => go(wordbookListScreen)],
@@ -1737,6 +1770,18 @@
         ])
       )),
     ]);
+  }
+
+  // おまかせ10問：覚えた用語の問題をなるべく除いて、ランダムに10問を1問ずつ答え合わせで解く
+  const QUICK_COUNT = 10;
+  const QUICK_SETTINGS = { ...DEFAULT_SETTINGS, mode: "instant", order: "random", count: QUICK_COUNT, timeLimit: 0 };
+  function quickQuestions() {
+    const all = allItems();
+    const notYet = all.filter((i) => !isLearned(i.term));
+    return pickQuestions(notYet.length >= QUICK_COUNT ? notYet : all, QUICK_SETTINGS);
+  }
+  function quickPlay() {
+    go(quizScreen, { title: "おまかせ10問", items: [], mixed: true, quick: true }, quickQuestions(), QUICK_SETTINGS);
   }
 
   // ブラウザは、ユーザーが自分で開いたタブをページから閉じることを許可していない。
