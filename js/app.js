@@ -87,12 +87,24 @@
 
   // ---------- データ ----------
 
-  // 問題に用語と識別キーを持たせる。キーは問題文なので、並び替えてもタグが外れず、
-  // 複数の用語に入れた同じ問題はタグを共有する
+  // 問題に用語と識別キーを持たせる。キーは問題文なので、並び替えてもタグが外れない
   for (const term of TERMS) {
     term.items = (term.questions || [])
       .filter((q) => Array.isArray(q.choices) && (q.choices.length === 3 || q.choices.length === 4) && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.choices.length)
       .map((q) => ({ ...q, term, key: q.question }));
+  }
+
+  // 同じ問題（問題文が同じもの）は1つの用語にだけ入れる。2つ目以降は出題しない
+  {
+    const owner = new Map(); // 問題文 → 最初に入っていた用語
+    for (const term of TERMS) {
+      term.items = term.items.filter((i) => {
+        const first = owner.get(i.key);
+        if (!first) { owner.set(i.key, term); return true; }
+        console.warn(`同じ問題が「${first.name}」と「${term.name}」に入っています（「${term.name}」の方は出題しません）：${i.key}`);
+        return false;
+      });
+    }
   }
 
   // ジャンル → カテゴリ → 用語 の木を、用語に書かれた名前から作る
