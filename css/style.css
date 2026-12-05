@@ -637,23 +637,19 @@ section > .term-explain:first-of-type { margin: 0 0 16px; }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .list-head h2 { margin: 0; }
 
-/* 並び替えの画面 */
-.reorder-list { display: grid; gap: 6px; }
-.reorder-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px 8px 6px;
+/* 並び替えのプルダウン */
+.sort-field { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.sort-select {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  padding: 6px 30px 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface);
+  cursor: pointer;
 }
-.reorder-item.dragging { opacity: 0.4; }
-.reorder-item.drop-target { border-color: var(--accent); }
-.reorder-item.moved { border-color: var(--accent); background: var(--accent-soft); }
-.reorder-handle { color: var(--muted); cursor: grab; padding: 0 4px; letter-spacing: -2px; }
-.reorder-name { flex: 1; min-width: 0; font-weight: 600; }
-.reorder-item .small-btn { padding: 4px 12px; }
+.sort-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* 電卓。メモ帳と重ならないよう左下に出す */
 .memo-panel.calc-panel { left: 16px; right: auto; width: 280px; min-width: 0; height: auto; min-height: 0; resize: none; }
@@ -931,4 +927,7 @@ textarea.text-input { resize: vertical; min-height: 4.5em; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) {
   .feedback { animation: none; }
   .progress-fill { transition: none; }
+}
+@media (max-width: 480px) {
+  .sort-field > span { display: none; } /* 狭い画面では「並び替え」の文字を省いて、見出しに幅を残す */
 }
