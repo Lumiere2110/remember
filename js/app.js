@@ -136,10 +136,15 @@
     return [1, 2, 3, 4, 5].includes(item.level) ? item.level : 0;
   }
 
+  // 難易度の説明（ITパスポート…）は情報・テクノロジーの問題向け。ほかのジャンル（線形代数など）では一般的な言葉にする
+  const IT_GENRE = "情報・テクノロジー";
+  const GENERIC_LEVEL_DESC = { 1: "基本", 2: "標準", 3: "応用", 4: "発展", 5: "最難関", 0: "難易度なし" };
+  const levelDesc = (l, it) => (it ? l.desc : GENERIC_LEVEL_DESC[l.value]);
+
   function levelBadge(item) {
     const l = LEVELS.find((x) => x.value === levelOf(item));
     if (!l.value) return null;
-    return el("span", { class: `level-badge lv${l.value}`, text: `${l.label} ${l.desc}` });
+    return el("span", { class: `level-badge lv${l.value}`, text: `${l.label} ${levelDesc(l, item.term.genre === IT_GENRE)}` });
   }
 
   // ---------- 用語のレベル（data/levels.js）と「覚えた」 ----------
@@ -751,7 +756,8 @@
         ])
       : null;
 
-    // 難易度（複数選択）。問題がない難易度は押せない
+    // 難易度（複数選択）。問題がない難易度は押せない。説明は情報・テクノロジーの問題が含まれるときだけ試験名にする
+    const itSource = source.items.some((i) => i.term.genre === IT_GENRE);
     const levelWrap = el("div", { class: "segmented" });
     for (const l of LEVELS) {
       const n = source.items.filter((i) => levelOf(i) === l.value).length;
@@ -760,7 +766,7 @@
         type: "button",
         class: levels.has(l.value) && n ? "active" : "",
         disabled: n === 0,
-        title: l.desc,
+        title: levelDesc(l, itSource),
         text: `${l.label}（${n}）`,
         onclick: () => {
           if (levels.has(l.value)) levels.delete(l.value);
@@ -774,7 +780,7 @@
     const levelField = el("div", { class: "field" }, [
       el("span", { class: "field-label", text: "難易度（複数選べます）" }),
       levelWrap,
-      el("p", { class: "field-hint", text: LEVELS.filter((l) => l.value).map((l) => `${l.label}：${l.desc}`).join("　") }),
+      el("p", { class: "field-hint", text: LEVELS.filter((l) => l.value).map((l) => `${l.label}：${levelDesc(l, itSource)}`).join("　") }),
     ]);
 
     // 回答時間
@@ -1661,7 +1667,7 @@
   function titleScreen() {
     const menu = [
       ["練習", "ジャンル・タグを選んで、自分のペースで解く", () => go(homeScreen)],
-      ["テスト", "ITパスポート・基本情報・応用情報の試験をCBT方式で受ける", () => go(examSelectScreen)],
+      ["テスト", "情報処理技術者試験や大学の科目（分野別試験・総合問題）をCBT方式で受ける", () => go(examSelectScreen)],
       ["用語集", "用語を検索・絞り込みして意味を調べる。覚えた用語に印を付ける", () => go(glossaryScreen)],
       ["単語カード", "自分で単語帳を作って、カードをめくって覚える", () => go(wordbookListScreen)],
       ["設定", "サウンド・カラー・問題一覧", () => go(settingsMenuScreen)],
@@ -1703,19 +1709,70 @@
 
   const EXAMS = [
     {
-      id: "ip", name: "ITパスポート試験", level: 1, count: 100, minutes: 120, scoreMax: 1000, pass: 600,
+      id: "ip", name: "ITパスポート試験", level: 1, count: 100, minutes: 120, scoreMax: 1000, pass: 600, irt: true,
       fieldPass: 300,
       rule: "100問・120分。総合評価点が1000点満点中600点以上、かつ ストラテジ系・マネジメント系・テクノロジ系の分野別評価点がそれぞれ1000点満点中300点以上で合格。",
     },
     {
-      id: "fe", name: "基本情報技術者試験（科目A）", level: 2, count: 60, minutes: 90, scoreMax: 1000, pass: 600,
+      id: "fe", name: "基本情報技術者試験（科目A）", level: 2, count: 60, minutes: 90, scoreMax: 1000, pass: 600, irt: true,
       rule: "科目A：60問・90分。1000点満点中600点以上が合格基準（本番の合格には科目Bも600点以上が必要）。",
     },
     {
-      id: "ap", name: "応用情報技術者試験（午前）", level: 3, count: 80, minutes: 150, scoreMax: 100, pass: 60,
+      id: "ap", name: "応用情報技術者試験（午前）", level: 3, count: 80, minutes: 150, scoreMax: 100, pass: 60, irt: true,
       rule: "午前：80問・150分。100点満点中60点以上が合格基準（本番の合格には午後も60点以上が必要）。",
     },
   ];
+  const IT_EXAM_GROUP = "情報処理技術者試験";
+
+  // 大学の科目のテスト。科目（ジャンル）ごとに、カテゴリ（分野）ごとの「分野別試験」と、
+  // すべての分野からかたよりなく出す「総合問題」の2種類を作る
+  const UNIVERSITY_SUBJECTS = ["線形代数"];
+  // 授業の回ごとの確認テスト。資料をもとにした問題に付けたタグで集める
+  const LECTURE_EXAMS = [
+    { subject: "線形代数", tag: "線形代数2 第9回", name: "線形代数2 第9回 確認テスト（固有値・固有ベクトルから対角化へ）" },
+  ];
+  const uniRule = (count, minutes, extra = "") =>
+    `${count}問・${minutes}分。100点満点中60点以上で合格（大学の単位の目安）。${extra}`;
+  for (const subject of UNIVERSITY_SUBJECTS) {
+    const genre = GENRES.find((g) => g.name === subject);
+    if (!genre) continue;
+    for (const c of genre.categories) {
+      EXAMS.push({
+        id: `uni:${subject}:${c.name}`, group: subject, kind: "分野別試験", name: `${subject} 分野別試験：${c.name}`,
+        count: 10, minutes: 20, scoreMax: 100, pass: 60, rule: uniRule(10, 20, `「${c.name}」の分野だけから出題します。`),
+        filter: (i) => i.term.genre === subject && i.term.category === c.name,
+      });
+    }
+    EXAMS.push({
+      id: `uni:${subject}:all`, group: subject, kind: "総合問題", name: `${subject} 総合問題`,
+      count: 30, minutes: 60, scoreMax: 100, pass: 60, spread: true,
+      rule: uniRule(30, 60, "すべての分野から、かたよりがないように出題します。"),
+      filter: (i) => i.term.genre === subject,
+    });
+  }
+  for (const l of LECTURE_EXAMS) {
+    EXAMS.push({
+      id: `lecture:${l.tag}`, group: l.subject, kind: "授業の確認テスト", name: l.name,
+      count: 20, minutes: 40, scoreMax: 100, pass: 60, rule: uniRule(20, 40, "授業の資料の内容から出題します。"),
+      filter: (i) => (i.tags || []).includes(l.tag),
+    });
+  }
+
+  // 分野ごとにかたよりなく選ぶ：分野ごとに混ぜてから、1問ずつ順番に取っていく
+  function spreadPick(pool, count) {
+    const groups = new Map();
+    for (const item of shuffle(pool)) {
+      const key = item.term.category;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+    const lists = shuffle([...groups.values()]);
+    const picked = [];
+    while (picked.length < count && lists.some((l) => l.length)) {
+      for (const l of lists) if (l.length && picked.length < count) picked.push(l.pop());
+    }
+    return shuffle(picked);
+  }
 
   // ITパスポートの分野。カテゴリから決める
   const STRATEGY_CATEGORIES = ["企業活動", "経営戦略", "法務", "技術戦略", "システム戦略"];
@@ -1729,7 +1786,8 @@
 
   // その試験に出せる問題（情報・テクノロジーの、その難易度の問題）
   function examPool(exam) {
-    return allItems().filter((i) => i.term.genre === "情報・テクノロジー" && levelOf(i) === exam.level);
+    if (exam.filter) return allItems().filter(exam.filter);
+    return allItems().filter((i) => i.term.genre === IT_GENRE && levelOf(i) === exam.level);
   }
 
   // 登録問題が本番の問題数より少ないときは、全問を出題し、時間も問題数に合わせて減らす（1問あたりの時間は本番と同じ）
@@ -1746,7 +1804,7 @@
 
   function startExam(exam, replaceCurrent = false) {
     const { pool, count, minutes } = examPlan(exam);
-    const questions = shuffle(pool).slice(0, count);
+    const questions = exam.spread ? spreadPick(pool, count) : shuffle(pool).slice(0, count);
     const source = { title: exam.name, items: questions, mixed: true, hideTerm: true };
     const settings = {
       ...DEFAULT_SETTINGS,
@@ -1758,21 +1816,38 @@
   }
 
   function examSelectScreen() {
+    // 情報処理技術者試験、大学の科目（分野別試験・総合問題・授業の確認テスト）の順にまとめて表示する
+    const groups = [];
+    for (const exam of EXAMS) {
+      const name = exam.group || IT_EXAM_GROUP;
+      let g = groups.find((x) => x.name === name);
+      if (!g) groups.push((g = { name, exams: [] }));
+      g.exams.push(exam);
+    }
     return el("section", {}, [
       el("h2", { text: "テスト" }),
-      el("p", { class: "lead", text: "受験する試験を選んでください。本番と同じように CBT方式で出題します。制限時間のあり・なしと採点のしかたは、次の画面で選べます。" }),
-      el("div", { class: "exam-list" }, EXAMS.map((exam) => {
+      el("p", { class: "lead", text: "受験する試験を選んでください。CBT方式で出題します。制限時間のあり・なしと採点のしかたは、次の画面で選べます。" }),
+      ...groups.flatMap((g) => [
+        el("h3", { class: "exam-group", text: g.name }),
+        examCards(g.exams),
+      ]),
+    ]);
+  }
+
+  function examCards(exams) {
+    return el("div", { class: "exam-list" }, exams.map((exam) => {
         const { count, minutes } = examPlan(exam);
         const short = count < exam.count;
         return el("div", { class: "card exam-card" }, [
+          exam.kind ? el("span", { class: "exam-kind", text: exam.kind }) : null,
           el("h3", { class: "exam-name", text: exam.name }),
           el("p", { class: "exam-rule", text: exam.rule }),
           el("p", {
             class: `exam-plan${short ? " short" : ""}`,
             text: count === 0
-              ? "この難易度の問題がまだ登録されていないため、受験できません。"
+              ? "この試験に出せる問題がまだ登録されていないため、受験できません。"
               : short
-                ? `登録されている問題が${count}問のため、${count}問・${minutes}分で出題します（1問あたりの時間は本番と同じ）。`
+                ? `登録されている問題が${count}問のため、${count}問・${minutes}分で出題します（1問あたりの時間は同じ）。`
                 : `${count}問・${minutes}分で出題します。`,
           }),
           el("button", {
@@ -1780,8 +1855,7 @@
             onclick: () => go(examIntroScreen, exam),
           }),
         ]);
-      })),
-    ]);
+      }));
   }
 
   // 受験前の説明画面
@@ -1816,7 +1890,7 @@
           ? `制限時間は${minutes}分です。時間が0になると、その時点で採点します。`
           : "制限時間はありません。かかった時間（経過時間）が表示されます。",
         "途中で戻ると、それまでの解答は消えます。",
-        "点数は正答率から計算した目安です（本番は IRT という方式で採点されます）。",
+        exam.irt ? "点数は正答率から計算した目安です（本番は IRT という方式で採点されます）。" : "点数は正答率から計算します。",
       ];
 
       setChildren(
