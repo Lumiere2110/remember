@@ -1726,10 +1726,13 @@
 
   // 大学の科目のテスト。科目（ジャンル）ごとに、カテゴリ（分野）ごとの「分野別試験」と、
   // すべての分野からかたよりなく出す「総合問題」の2種類を作る
-  const UNIVERSITY_SUBJECTS = ["線形代数"];
-  // 授業の回ごとの確認テスト。資料をもとにした問題に付けたタグで集める
+  const UNIVERSITY_SUBJECTS = ["線形代数", "情報数学"];
+  // 授業の確認テスト。資料をもとにした問題に付けたタグ（tag）か、テストの範囲のカテゴリ（categories）で問題を集める
   const LECTURE_EXAMS = [
     { subject: "線形代数", tag: "線形代数2 第9回", name: "線形代数2 第9回 確認テスト（固有値・固有ベクトルから対角化へ）" },
+    { subject: "情報数学", categories: ["写像", "2項関係"], count: 15, minutes: 30, name: "情報数学２ 確認テストⅠ 対策（7章 写像・8章 2項関係）" },
+    { subject: "情報数学", categories: ["順序集合と束"], count: 15, minutes: 30, name: "情報数学２ 確認テストⅡ 対策（9章 順序集合と束）" },
+    { subject: "情報数学", categories: ["同値関係と商集合"], count: 10, minutes: 20, name: "情報数学２ 確認テストⅢ 対策（10章 同値関係と商集合）" },
   ];
   const uniRule = (count, minutes, extra = "") =>
     `${count}問・${minutes}分。100点満点中60点以上で合格（大学の単位の目安）。${extra}`;
@@ -1751,10 +1754,15 @@
     });
   }
   for (const l of LECTURE_EXAMS) {
+    const count = l.count || 20;
+    const minutes = l.minutes || 40;
     EXAMS.push({
-      id: `lecture:${l.tag}`, group: l.subject, kind: "授業の確認テスト", name: l.name,
-      count: 20, minutes: 40, scoreMax: 100, pass: 60, rule: uniRule(20, 40, "授業の資料の内容から出題します。"),
-      filter: (i) => (i.tags || []).includes(l.tag),
+      id: `lecture:${l.tag || l.name}`, group: l.subject, kind: "授業の確認テスト", name: l.name,
+      count, minutes, scoreMax: 100, pass: 60,
+      rule: uniRule(count, minutes, l.tag ? "授業の資料の内容から出題します。" : `${l.categories.join("・")}の範囲から出題します。`),
+      filter: l.tag
+        ? (i) => (i.tags || []).includes(l.tag)
+        : (i) => i.term.genre === l.subject && l.categories.includes(i.term.category),
     });
   }
 
