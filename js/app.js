@@ -145,10 +145,11 @@
   // 五十音：漢字は data/readings.js の読みを使い、カタカナはひらがなにそろえて比べる
   const READINGS = window.NAME_READINGS || {};
   const toHiragana = (str) => str.replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
-  const readingOf = (name) => toHiragana(READINGS[name] || name);
+  // 用語のデータに reading（読み）があればそれを使う（中国語の用語など）
+  const readingOf = (x) => toHiragana(x.reading || READINGS[x.name] || x.name);
   const collator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
   {
-    const names = new Set(GENRES.flatMap((g) => [g.name, ...g.categories.flatMap((c) => [c.name, ...c.terms.map((t) => t.name)])]));
+    const names = new Set(GENRES.flatMap((g) => [g.name, ...g.categories.flatMap((c) => [c.name, ...c.terms.filter((t) => !t.reading).map((t) => t.name)])]));
     for (const name of names) {
       if (/[\u4e00-\u9fff]/.test(name) && !READINGS[name]) console.warn(`「${name}」の読みが data/readings.js にありません（五十音の並び替えで使います）`);
     }
@@ -160,7 +161,7 @@
     const compare = {
       added: byAdded,
       level: (a, b) => difficultyOf(a) - difficultyOf(b) || byAdded(a, b),
-      kana: (a, b) => collator.compare(readingOf(a.name), readingOf(b.name)) || byAdded(a, b),
+      kana: (a, b) => collator.compare(readingOf(a), readingOf(b)) || byAdded(a, b),
     }[mode] || byAdded;
     list.sort(compare);
   }
@@ -190,13 +191,13 @@
     { value: 5, desc: "それより難しい用語" },
   ];
   for (const term of TERMS) {
-    term.level = (window.TERM_LEVELS || {})[term.name] || 0;
+    term.level = (window.TERM_LEVELS || {})[term.name] || term.level || 0; // データファイルに level を書いてもよい
     if (!term.level) console.warn(`用語「${term.name}」のレベルが data/levels.js にありません`);
   }
 
   // 略称の用語の正式名称（data/fullnames.js）。一覧・出題の設定・結果の画面で括弧書きする
   const FULL_NAMES = window.TERM_FULL_NAMES || {};
-  for (const term of TERMS) term.fullName = FULL_NAMES[term.name] || "";
+  for (const term of TERMS) term.fullName = FULL_NAMES[term.name] || term.fullName || ""; // 中国語の用語はピンインを fullName に書く
   for (const name of Object.keys(FULL_NAMES)) {
     if (!TERMS.some((t) => t.name === name)) console.warn(`data/fullnames.js の「${name}」に当たる用語がありません`);
   }
@@ -1812,7 +1813,7 @@
 
   // 大学の科目のテスト。科目（ジャンル）ごとに、カテゴリ（分野）ごとの「分野別試験」と、
   // すべての分野からかたよりなく出す「総合問題」の2種類を作る
-  const UNIVERSITY_SUBJECTS = ["線形代数", "情報数学"];
+  const UNIVERSITY_SUBJECTS = ["線形代数", "情報数学", "中国語"];
   // 授業の確認テスト。資料をもとにした問題に付けたタグ（tag）か、テストの範囲のカテゴリ（categories）で問題を集める
   const LECTURE_EXAMS = [
     { subject: "線形代数", tag: "線形代数2 第9回", name: "線形代数2 第9回 確認テスト（固有値・固有ベクトルから対角化へ）" },
