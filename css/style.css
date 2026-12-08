@@ -911,3 +911,6 @@ textarea.text-input { resize: vertical; min-height: 4.5em; line-height: 1.5; }
 .term-row > .learn-btn { align-self: center; }
 .term-row.is-learned > .list-item { border-left: 3px solid var(--correct); }
 @media (max-width: 520px) { .term-row > .learn-btn { padding: 6px 8px; font-size: 0.78rem; } }
+
+/* リザルト画面の振り返り：用語の「覚えた」ボタン */
+.review-meta .review-learn { margin-left: auto; padding: 3px 10px; font-size: 0.78rem; }

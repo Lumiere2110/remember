@@ -1526,10 +1526,30 @@
     const wrongQuestions = results.filter((r) => !r.correct).map((r) => r.question);
     const rate = Math.round((correctCount / results.length) * 100);
 
+    // 振り返りの各問題に、その用語の「覚えた」ボタンを付ける。同じ用語の問題が複数あるときは、どのボタンも同じ状態にそろえる
+    const learnButtons = new Map(); // 用語名 → その用語のボタンの一覧
+    function paintLearn(term) {
+      const on = isLearned(term);
+      for (const btn of learnButtons.get(term.name) || []) {
+        btn.classList.toggle("on", on);
+        btn.textContent = on ? "✓ 覚えた" : "覚えた";
+        btn.title = on ? `「${term.name}」の「覚えた」を外す` : `「${term.name}」を覚えた用語にする`;
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+    }
+    function learnButton(term) {
+      const btn = el("button", { type: "button", class: "small-btn learn-btn review-learn" });
+      btn.addEventListener("click", () => { toggleLearned(term); paintLearn(term); });
+      if (!learnButtons.has(term.name)) learnButtons.set(term.name, []);
+      learnButtons.get(term.name).push(btn);
+      paintLearn(term);
+      return btn;
+    }
+
     const review = results.map((r) => {
       const q = r.question;
       return el("div", { class: `review-item ${r.correct ? "" : "wrong"}` }, [
-        el("div", { class: "review-meta" }, [levelBadge(q), el("span", { class: "review-term", text: termTitle(q.term) })]),
+        el("div", { class: "review-meta" }, [levelBadge(q), el("span", { class: "review-term", text: termTitle(q.term) }), learnButton(q.term)]),
         el("p", { class: "q", text: `${r.correct ? "○" : "×"} ${q.question}` }),
         el("p", {
           class: "a",
@@ -1585,7 +1605,7 @@
             el("button", { class: "secondary-btn", type: "button", text: "設定を変える", onclick: back }),
           ]),
       el("h2", { text: "振り返り", class: "section-gap" }),
-      el("p", { class: "lead", text: "★やタグを付けると、練習の「タグ」からまとめて解けます。" }),
+      el("p", { class: "lead", text: "★やタグを付けると、練習の「タグ」からまとめて解けます。「覚えた」を押すと、その問題の用語を覚えた用語にできます。" }),
       el("div", { class: "review" }, review),
     ]);
   }
