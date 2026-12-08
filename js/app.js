@@ -410,18 +410,36 @@
     ]);
   }
 
-  function termItem(term, showPath) {
+  // 用語を選ぶ一覧の1行。右の「覚えた」ボタンで、その場で覚えた用語にできる。
+  // onLearnedChange：「覚えた用語を隠す／だけ」で絞っているときに一覧を作り直すための関数
+  function termItem(term, showPath, onLearnedChange) {
     const n = term.items.length;
     const label = el("span", { class: "term-label" }, [
       term.name,
       term.fullName ? el("span", { class: "full-name", text: `（${term.fullName}）` }) : null,
       termLevelBadge(term),
-      isLearned(term) ? el("span", { class: "learned-mark", text: "✓ 覚えた" }) : null,
     ]);
-    return listItem(label, `${n}問`, () => go(settingsScreen, { title: term.name, items: term.items, term }), {
+    const item = listItem(label, `${n}問`, () => go(settingsScreen, { title: term.name, items: term.items, term }), {
       desc: [showPath ? `${term.genre} ／ ${term.category}` : null, term.description].filter(Boolean).join("　"),
       disabled: n === 0,
     });
+    const learnedBtn = el("button", { type: "button", class: "small-btn learn-btn" });
+    const row = el("div", { class: "term-row" }, [item, learnedBtn]);
+    function paint() {
+      const on = isLearned(term);
+      learnedBtn.classList.toggle("on", on);
+      learnedBtn.textContent = on ? "✓ 覚えた" : "覚えた";
+      learnedBtn.title = on ? "「覚えた」を外す" : "覚えた用語にする";
+      learnedBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      row.classList.toggle("is-learned", on);
+    }
+    learnedBtn.addEventListener("click", () => {
+      toggleLearned(term);
+      if (termView.show !== "all" && onLearnedChange) onLearnedChange();
+      else paint();
+    });
+    paint();
+    return row;
   }
 
   // ---------- ホーム（検索・ジャンル・タグ） ----------
@@ -441,7 +459,7 @@
         el("h2", { text: q ? "検索結果" : "表示する用語" }),
         el("p", { class: "lead", text: `${q ? `「${searchQuery.trim()}」に一致する` : "条件に合う"}用語：${hits.length}件（${termViewSummary()}）` }),
         hits.length
-          ? el("div", { class: "list" }, hits.map((t) => termItem(t, true)))
+          ? el("div", { class: "list" }, hits.map((t) => termItem(t, true, renderResults)))
           : el("div", { class: "empty", text: "見つかりませんでした。" })
       );
     }
@@ -699,7 +717,7 @@
       setChildren(listArea,
         el("p", { class: "lead", text: `${genre.name} ／ 用語を選んでください。${terms.length} / ${category.terms.length}語を表示中` }),
         terms.length
-          ? el("div", { class: "list" }, terms.map((t) => termItem(t, false)))
+          ? el("div", { class: "list" }, terms.map((t) => termItem(t, false, render)))
           : el("div", { class: "empty", text: category.terms.length ? "条件に合う用語がありません。" : "このカテゴリにはまだ用語がありません。" })
       );
     }

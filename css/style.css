@@ -904,3 +904,10 @@ textarea.text-input { resize: vertical; min-height: 4.5em; line-height: 1.5; }
 .wb-filter .search { margin: 0; }
 .wb-filter .field-hint { margin: 0; }
 .manage-item.is-learned { border-color: var(--correct); }
+
+/* 用語を選ぶ一覧：右に「覚えた」ボタン */
+.term-row { display: flex; align-items: stretch; gap: 8px; }
+.term-row > .list-item { flex: 1; min-width: 0; }
+.term-row > .learn-btn { align-self: center; }
+.term-row.is-learned > .list-item { border-left: 3px solid var(--correct); }
+@media (max-width: 520px) { .term-row > .learn-btn { padding: 6px 8px; font-size: 0.78rem; } }
