@@ -369,6 +369,14 @@
     if (history.length > 1) window.history.back(); // 実際に戻すのは popstate
   }
 
+  // 出題の設定画面の1つ前（用語やタグを選んだ画面）まで戻る。戻れたら true
+  function backToSelection() {
+    const i = history.map(([screen]) => screen).lastIndexOf(settingsScreen);
+    if (i < 1) return false;
+    window.history.go(i - history.length); // 実際に戻すのは popstate
+    return true;
+  }
+
   window.history.replaceState({ depth: 1 }, "");
   window.addEventListener("popstate", (e) => {
     const depth = (e.state && e.state.depth) || 1;
@@ -1603,6 +1611,10 @@
               onclick: () => replace(quizScreen, source, pickQuestions(results.map((r) => r.question), { ...settings, count: 0 }), settings),
             }),
             el("button", { class: "secondary-btn", type: "button", text: "設定を変える", onclick: back }),
+            el("button", {
+              class: "secondary-btn", type: "button", text: source.term ? "用語選択に戻る" : "選択画面に戻る",
+              onclick: () => { if (!backToSelection()) back(); },
+            }),
           ]),
       el("h2", { text: "振り返り", class: "section-gap" }),
       el("p", { class: "lead", text: "★やタグを付けると、練習の「タグ」からまとめて解けます。「覚えた」を押すと、その問題の用語を覚えた用語にできます。" }),
