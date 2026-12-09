@@ -409,6 +409,14 @@
     if (history.length > 1) window.history.back(); // 実際に戻すのは popstate
   }
 
+  // 出題の設定画面の1つ前（用語やタグを選んだ画面）まで戻る。戻れたら true
+  function backToSelection() {
+    const i = history.map(([screen]) => screen).lastIndexOf(settingsScreen);
+    if (i < 1) return false;
+    window.history.go(i - history.length); // 実際に戻すのは popstate
+    return true;
+  }
+
   window.history.replaceState({ depth: 1 }, "");
   window.addEventListener("popstate", (e) => {
     const depth = (e.state && e.state.depth) || 1;
@@ -450,18 +458,36 @@
     ]);
   }
 
-  function termItem(term, showPath) {
+  // 用語を選ぶ一覧の1行。右の「覚えた」ボタンで、その場で覚えた用語にできる。
+  // onLearnedChange：「覚えた用語を隠す／だけ」で絞っているときに一覧を作り直すための関数
+  function termItem(term, showPath, onLearnedChange) {
     const n = term.items.length;
     const label = el("span", { class: "term-label" }, [
       term.name,
       term.fullName ? el("span", { class: "full-name", text: `（${term.fullName}）` }) : null,
       termLevelBadge(term),
-      isLearned(term) ? el("span", { class: "learned-mark", text: "✓ 覚えた" }) : null,
     ]);
-    return listItem(label, `${n}問`, () => go(settingsScreen, { title: term.name, items: term.items, term }), {
+    const item = listItem(label, `${n}問`, () => go(settingsScreen, { title: term.name, items: term.items, term }), {
       desc: [showPath ? `${term.genre} ／ ${term.category}` : null, term.description].filter(Boolean).join("　"),
       disabled: n === 0,
     });
+    const learnedBtn = el("button", { type: "button", class: "small-btn learn-btn" });
+    const row = el("div", { class: "term-row" }, [item, learnedBtn]);
+    function paint() {
+      const on = isLearned(term);
+      learnedBtn.classList.toggle("on", on);
+      learnedBtn.textContent = on ? "✓ 覚えた" : "覚えた";
+      learnedBtn.title = on ? "「覚えた」を外す" : "覚えた用語にする";
+      learnedBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      row.classList.toggle("is-learned", on);
+    }
+    learnedBtn.addEventListener("click", () => {
+      toggleLearned(term);
+      if (termView.show !== "all" && onLearnedChange) onLearnedChange();
+      else paint();
+    });
+    paint();
+    return row;
   }
 
   // ---------- ホーム（検索・ジャンル・タグ） ----------
@@ -481,7 +507,7 @@
         el("h2", { text: q ? "検索結果" : "表示する用語" }),
         el("p", { class: "lead", text: `${q ? `「${searchQuery.trim()}」に一致する` : "条件に合う"}用語：${hits.length}件（${termViewSummary()}）` }),
         hits.length
-          ? el("div", { class: "list" }, hits.map((t) => termItem(t, true)))
+          ? el("div", { class: "list" }, hits.map((t) => termItem(t, true, renderResults)))
           : el("div", { class: "empty", text: "見つかりませんでした。" })
       );
     }
@@ -704,7 +730,7 @@
       setChildren(listArea,
         el("p", { class: "lead", text: `${genre.name} ／ 用語を1つ選んで解くこともできます。${terms.length} / ${category.terms.length}語を表示中` }),
         terms.length
-          ? el("div", { class: "list" }, terms.map((t) => termItem(t, false)))
+          ? el("div", { class: "list" }, terms.map((t) => termItem(t, false, render)))
           : el("div", { class: "empty", text: category.terms.length ? "条件に合う用語がありません。" : "このカテゴリにはまだ用語がありません。" })
       );
     }
@@ -1538,10 +1564,30 @@
     const wrongQuestions = results.filter((r) => !r.correct).map((r) => r.question);
     const rate = Math.round((correctCount / results.length) * 100);
 
+    // 振り返りの各問題に、その用語の「覚えた」ボタンを付ける。同じ用語の問題が複数あるときは、どのボタンも同じ状態にそろえる
+    const learnButtons = new Map(); // 用語名 → その用語のボタンの一覧
+    function paintLearn(term) {
+      const on = isLearned(term);
+      for (const btn of learnButtons.get(term.name) || []) {
+        btn.classList.toggle("on", on);
+        btn.textContent = on ? "✓ 覚えた" : "覚えた";
+        btn.title = on ? `「${term.name}」の「覚えた」を外す` : `「${term.name}」を覚えた用語にする`;
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+    }
+    function learnButton(term) {
+      const btn = el("button", { type: "button", class: "small-btn learn-btn review-learn" });
+      btn.addEventListener("click", () => { toggleLearned(term); paintLearn(term); });
+      if (!learnButtons.has(term.name)) learnButtons.set(term.name, []);
+      learnButtons.get(term.name).push(btn);
+      paintLearn(term);
+      return btn;
+    }
+
     const review = results.map((r) => {
       const q = r.question;
       return el("div", { class: `review-item ${r.correct ? "" : "wrong"}` }, [
-        el("div", { class: "review-meta" }, [levelBadge(q), el("span", { class: "review-term", text: termTitle(q.term) })]),
+        el("div", { class: "review-meta" }, [levelBadge(q), el("span", { class: "review-term", text: termTitle(q.term) }), learnButton(q.term)]),
         el("p", { class: "q", text: `${r.correct ? "○" : "×"} ${q.question}` }),
         el("p", {
           class: "a",
@@ -1554,43 +1600,6 @@
           : null,
         tagEditor(q),
       ]);
-    });
-
-    // 出題された用語（出てきた順）。ここで「覚えた」の印を付け外しできる
-    const termStats = new Map(); // 用語 → { total, correct }
-    for (const r of results) {
-      const s = termStats.get(r.question.term) || { total: 0, correct: 0 };
-      s.total++;
-      if (r.correct) s.correct++;
-      termStats.set(r.question.term, s);
-    }
-    const learnedCountLine = el("p", { class: "lead" });
-    const renderLearnedCount = () => {
-      const n = [...termStats.keys()].filter(isLearned).length;
-      learnedCountLine.textContent = `${termStats.size}語のうち 覚えた ${n}語。「覚えた」の印は用語集の絞り込みに使われます。`;
-    };
-    renderLearnedCount();
-    const termRows = [...termStats].map(([term, s]) => {
-      const btn = el("button", { type: "button", class: "small-btn learn-btn" });
-      const row = el("div", { class: "glossary-item" }, [
-        el("div", { class: "glossary-main" }, [
-          el("div", { class: "manage-meta" }, [termLevelBadge(term), el("span", { text: `${term.genre} ／ ${term.category}` })]),
-          el("p", { class: "glossary-name", text: termTitle(term) }),
-          el("p", { class: "field-hint", text: `${s.total}問中 ${s.correct}問 正解` }),
-        ]),
-        btn,
-      ]);
-      const paint = () => {
-        const on = isLearned(term);
-        btn.classList.toggle("on", on);
-        btn.textContent = on ? "✓ 覚えた" : "覚えた";
-        btn.title = on ? "「覚えた」を外す" : "覚えた用語にする";
-        btn.setAttribute("aria-pressed", on ? "true" : "false");
-        row.classList.toggle("is-learned", on);
-      };
-      btn.addEventListener("click", () => { toggleLearned(term); paint(); renderLearnedCount(); });
-      paint();
-      return row;
     });
 
     // テストのときは、間違えた問題を「1問ずつ答え合わせ」で練習できるようにする
@@ -1635,13 +1644,16 @@
             source.quick
               ? el("button", { class: "secondary-btn", type: "button", text: "別の10問で遊ぶ", onclick: () => replace(quizScreen, source, quickQuestions(), settings) })
               : el("button", { class: "secondary-btn", type: "button", text: "設定を変える", onclick: back }),
+            source.quick
+              ? null
+              : el("button", {
+                  class: "secondary-btn", type: "button", text: source.term ? "用語選択に戻る" : "選択画面に戻る",
+                  onclick: () => { if (!backToSelection()) back(); },
+                }),
             titleBtn(),
           ]),
-      el("h2", { text: "出題された用語", class: "section-gap" }),
-      learnedCountLine,
-      el("div", { class: "manage-list" }, termRows),
       el("h2", { text: "振り返り", class: "section-gap" }),
-      el("p", { class: "lead", text: "★やタグを付けると、練習の「タグ」からまとめて解けます。" }),
+      el("p", { class: "lead", text: "★やタグを付けると、練習の「タグ」からまとめて解けます。「覚えた」を押すと、その問題の用語を覚えた用語にできます。" }),
       el("div", { class: "review" }, review),
     ]);
   }
@@ -1813,7 +1825,7 @@
 
   // 大学の科目のテスト。科目（ジャンル）ごとに、カテゴリ（分野）ごとの「分野別試験」と、
   // すべての分野からかたよりなく出す「総合問題」の2種類を作る
-  const UNIVERSITY_SUBJECTS = ["線形代数", "情報数学", "中国語"];
+  const UNIVERSITY_SUBJECTS = ["線形代数", "情報数学", "電磁気学", "中国語"];
   // 授業の確認テスト。資料をもとにした問題に付けたタグ（tag）か、テストの範囲のカテゴリ（categories）で問題を集める
   const LECTURE_EXAMS = [
     { subject: "線形代数", tag: "線形代数2 第9回", name: "線形代数2 第9回 確認テスト（固有値・固有ベクトルから対角化へ）" },
