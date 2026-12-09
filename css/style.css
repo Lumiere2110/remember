@@ -914,3 +914,24 @@ textarea.text-input { resize: vertical; min-height: 4.5em; line-height: 1.5; }
 
 /* リザルト画面の振り返り：用語の「覚えた」ボタン */
 .review-meta .review-learn { margin-left: auto; padding: 3px 10px; font-size: 0.78rem; }
+
+/* ---------- 苦手分析 ---------- */
+.weak-summary p { margin: 0 0 8px; }
+.weak-summary .actions { margin-top: 12px; }
+.weak-genre { margin: 24px 0 8px; font-size: 1rem; }
+.weak-table-wrap { overflow-x: auto; }
+.weak-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: 0.88rem; }
+.weak-table th, .weak-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.weak-table thead th { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
+.weak-table tbody th { font-weight: 500; white-space: normal; min-width: 8em; }
+.weak-table .weak-bar { width: 25%; min-width: 70px; }
+.weak-table .weak-bar span { display: block; height: 8px; border-radius: 4px; background: var(--accent); }
+.weak-lv { display: inline-block; font-size: 0.75rem; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+.weak-table .lv-weak .weak-lv { background: var(--wrong-soft); color: var(--wrong); font-weight: 700; }
+.weak-table .lv-weak .weak-bar span { background: var(--wrong); }
+.weak-table .lv-mid .weak-lv { background: var(--fav-soft); color: var(--fav); }
+.weak-table .lv-mid .weak-bar span { background: var(--fav); }
+.weak-table .lv-good .weak-lv { background: var(--correct-soft); color: var(--correct); }
+.weak-table .lv-good .weak-bar span { background: var(--correct); }
+.weak-table .lv-few { opacity: 0.7; }
+.weak-link { margin: 12px 0 0; text-align: right; }

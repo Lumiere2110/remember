@@ -187,6 +187,21 @@
     saveJSON(LEARNED_KEY, [...learned]);
   }
 
+  // ---------- 苦手分析の記録 ----------
+  // 解いた問題の正誤を [{ t: 日時, g: ジャンル, c: カテゴリ, n: 用語名, v: 1 正解 / 0 不正解 }] としてブラウザに保存する
+  const STATS_KEY = "remember.stats";
+  const STATS_MAX = 5000;
+  function recordResults(results) {
+    if (!results.length) return;
+    const log = loadJSON(STATS_KEY, []);
+    const t = Date.now();
+    for (const r of results) {
+      const term = r.question.term;
+      if (term) log.push({ t, g: term.genre, c: term.category, n: term.name, v: r.correct ? 1 : 0 });
+    }
+    saveJSON(STATS_KEY, log.slice(-STATS_MAX));
+  }
+
   // 全問題。複数の用語に入っている問題は1つにまとめる
   const allItems = () => {
     const seen = new Set();
@@ -1238,6 +1253,7 @@
         correct: states[i].selected === q.answer,
         order: states[i].order,
       }));
+      recordResults(results.filter((r) => r.selected !== null)); // 未回答の問題は苦手分析に数えない
       // 戻るで結果から試験に戻らないよう、履歴を差し替える
       replace(resultScreen, source, results, settings);
     }
@@ -1377,6 +1393,7 @@
       if (ended) return;
       ended = true;
       stopTimer();
+      recordResults(results); // 時間切れは不正解として数える。出題されなかった問題は数えない
       for (let i = results.length; i < questions.length; i++) {
         const q = questions[i];
         results.push({ question: q, selected: null, correct: false, order: q.choices.map((_, j) => j), unanswered: true });
@@ -1616,6 +1633,7 @@
               onclick: () => { if (!backToSelection()) back(); },
             }),
           ]),
+      el("p", { class: "weak-link" }, [el("button", { type: "button", class: "small-btn", text: "📊 苦手分析を見る", onclick: () => go(weakScreen) })]),
       el("h2", { text: "振り返り", class: "section-gap" }),
       el("p", { class: "lead", text: "★やタグを付けると、練習の「タグ」からまとめて解けます。「覚えた」を押すと、その問題の用語を覚えた用語にできます。" }),
       el("div", { class: "review" }, review),
@@ -1711,6 +1729,125 @@
   }
 
   // ======================================================================
+  // 苦手分析（解いた結果の記録から、カテゴリ・用語ごとの正答率を出して苦手を見つける。AI は使わない）
+  // ======================================================================
+
+  const WEAK_RECENT = 10; // 直近の何問で判定するか
+  const WEAK_LEVELS = { weak: "苦手", mid: "もう少し", good: "得意", few: "データ不足" };
+
+  // keyOf でまとめて、苦手な順に並べる
+  function analyzeStats(log, keyOf, minN) {
+    const by = new Map();
+    for (const x of log) {
+      const k = keyOf(x);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(x);
+    }
+    return [...by].map(([key, xs]) => {
+      const rec = xs.slice(-WEAK_RECENT);
+      const rsum = rec.reduce((a, x) => a + x.v, 0);
+      const score = (rsum + 1.2) / (rec.length + 2); // 回答が少ないときに極端にならないよう 60% を 2 問分混ぜる
+      const level = xs.length < minN ? "few" : score < 0.6 ? "weak" : score < 0.8 ? "mid" : "good";
+      return { key, first: xs[0], n: xs.length, rate: xs.reduce((a, x) => a + x.v, 0) / xs.length, recent: rsum / rec.length, recentN: rec.length, score, level, last: xs[xs.length - 1].t };
+    }).sort((a, b) => (a.level === "few") - (b.level === "few") || a.score - b.score || b.n - a.n);
+  }
+
+  function uniqueItems(terms) {
+    const seen = new Set();
+    return terms.flatMap((t) => t.items).filter((i) => !seen.has(i.key) && seen.add(i.key));
+  }
+  function findCategory(genreName, categoryName) {
+    const g = GENRES.find((x) => x.name === genreName);
+    return g && g.categories.find((c) => c.name === categoryName);
+  }
+
+  function weakScreen() {
+    const log = loadJSON(STATS_KEY, []);
+    if (!log.length) {
+      return el("section", {}, [
+        el("h2", { text: "苦手分析" }),
+        el("p", { class: "lead", text: "まだ記録がありません。練習やテストで問題を解くと、カテゴリ・用語ごとの正答率をこのブラウザに記録し、苦手を自動で見つけます。" }),
+        el("div", { class: "actions narrow" }, [el("button", { class: "primary-btn", type: "button", text: "練習を始める", onclick: () => go(homeScreen) })]),
+      ]);
+    }
+    const pct = (x) => `${Math.round(x * 100)}%`;
+    const ago = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d <= 0 ? "今日" : d === 1 ? "昨日" : `${d}日前`; };
+    const cats = analyzeStats(log, (x) => `${x.g}\u0000${x.c}`, 3).map((r) => ({ ...r, cat: findCategory(r.first.g, r.first.c) }));
+    const termByName = new Map(TERMS.map((t) => [t.name, t]));
+    const terms = analyzeStats(log, (x) => x.n, 2).map((r) => ({ ...r, term: termByName.get(r.key) })).filter((r) => r.term);
+
+    const practice = (title, items) => go(settingsScreen, { title, items, mixed: true });
+    const weakCats = cats.filter((r) => r.level === "weak" && r.cat);
+    const midCats = cats.filter((r) => r.level === "mid" && r.cat);
+    const weakTerms = terms.filter((r) => r.level === "weak");
+    const pickCats = weakCats.length ? weakCats : midCats;
+    const catItems = uniqueItems(pickCats.flatMap((r) => r.cat.terms));
+    const termItems = uniqueItems(weakTerms.map((r) => r.term));
+
+    function catTable(rows) {
+      return el("div", { class: "weak-table-wrap" }, [
+        el("table", { class: "weak-table" }, [
+          el("thead", {}, [el("tr", {}, ["カテゴリ", "判定", "直近の正答率", "", "全体", "回答数", "最終", ""].map((h) => el("th", { text: h })))]),
+          el("tbody", {}, rows.map((r) => el("tr", { class: `lv-${r.level}` }, [
+            el("th", { text: r.first.c }),
+            el("td", {}, [el("span", { class: "weak-lv", text: WEAK_LEVELS[r.level] })]),
+            el("td", { class: "weak-bar" }, [el("span", { style: `width:${Math.round(r.recent * 100)}%` })]),
+            el("td", { text: `${pct(r.recent)}（${r.recentN}問）` }),
+            el("td", { text: pct(r.rate) }),
+            el("td", { text: String(r.n) }),
+            el("td", { text: ago(r.last) }),
+            el("td", {}, [r.cat
+              ? el("button", { type: "button", class: "small-btn", text: "練習", onclick: () => practice(`苦手分析：${r.first.c}`, uniqueItems(r.cat.terms)) })
+              : null]),
+          ]))),
+        ]),
+      ]);
+    }
+
+    const genreNames = [...new Set(cats.map((r) => r.first.g))].sort((a, b) => GENRES.findIndex((g) => g.name === a) - GENRES.findIndex((g) => g.name === b));
+    return el("section", {}, [
+      el("h2", { text: "苦手分析" }),
+      el("p", { class: "lead", text: `これまでに解いた ${log.length} 問の記録から判定しています（直近${WEAK_RECENT}問の正答率が中心。回答が少ないものは「データ不足」）。記録はこのブラウザにだけ保存されます。` }),
+      el("div", { class: "card weak-summary" }, [
+        el("p", {}, [
+          el("b", { text: "苦手なカテゴリ：" }),
+          weakCats.length ? weakCats.slice(0, 5).map((r) => r.first.c).join("、") + (weakCats.length > 5 ? " ほか" : "") : "なし",
+        ]),
+        el("p", {}, [
+          el("b", { text: "苦手な用語：" }),
+          weakTerms.length ? weakTerms.slice(0, 5).map((r) => r.key).join("、") + (weakTerms.length > 5 ? ` ほか（全${weakTerms.length}語）` : "") : "なし",
+        ]),
+        el("div", { class: "actions" }, [
+          pickCats.length
+            ? el("button", {
+                class: "primary-btn", type: "button",
+                text: `${weakCats.length ? "苦手なカテゴリ" : "「もう少し」のカテゴリ"}をまとめて練習（${pickCats.length}カテゴリ・${catItems.length}問）`,
+                onclick: () => practice(weakCats.length ? "苦手なカテゴリ" : "「もう少し」のカテゴリ", catItems),
+              })
+            : null,
+          weakTerms.length
+            ? el("button", { class: "secondary-btn", type: "button", text: `苦手な用語の問題を練習（${weakTerms.length}語・${termItems.length}問）`, onclick: () => practice("苦手な用語", termItems) })
+            : null,
+        ]),
+      ]),
+      ...genreNames.flatMap((g) => [el("h3", { class: "weak-genre", text: g }), catTable(cats.filter((r) => r.first.g === g))]),
+      weakTerms.length ? el("h3", { class: "weak-genre", text: "苦手な用語" }) : null,
+      weakTerms.length
+        ? el("div", { class: "list" }, weakTerms.slice(0, 30).map((r) =>
+            listItem(termTitle(r.term), `直近 ${pct(r.recent)}（${r.n}問中 ${Math.round(r.rate * r.n)}問正解）`,
+              () => go(settingsScreen, { title: r.term.name, items: r.term.items, term: r.term }),
+              { desc: `${r.term.genre} ／ ${r.term.category}` })))
+        : null,
+      el("div", { class: "actions narrow section-gap" }, [
+        el("button", {
+          class: "secondary-btn", type: "button", text: "記録を消す",
+          onclick: () => { if (confirm("苦手分析の記録をすべて消しますか？（元に戻せません）")) { saveJSON(STATS_KEY, []); replace(weakScreen); } },
+        }),
+      ]),
+    ]);
+  }
+
+  // ======================================================================
   // タイトル画面
   // ======================================================================
 
@@ -1718,6 +1855,7 @@
     const menu = [
       ["練習", "ジャンル・タグを選んで、自分のペースで解く", () => go(homeScreen)],
       ["テスト", "情報処理技術者試験や大学の科目（分野別試験・総合問題）をCBT方式で受ける", () => go(examSelectScreen)],
+      ["苦手分析", "解いた結果から、苦手なカテゴリや用語を見つけてまとめて練習する", () => go(weakScreen)],
       ["用語集", "用語を検索・絞り込みして意味を調べる。覚えた用語に印を付ける", () => go(glossaryScreen)],
       ["単語カード", "自分で単語帳を作って、カードをめくって覚える", () => go(wordbookListScreen)],
       ["設定", "サウンド・カラー・問題一覧", () => go(settingsMenuScreen)],
