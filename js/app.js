@@ -85,6 +85,190 @@
     timerId = null;
   }
 
+  // ======================================================================
+  // 数式の表示
+  // データの文字列（例：［1, 2 ／ 3, 4］、q/(4πε₀r²)、2^(n−1)、χ_A、√(x − 1)）を、
+  // 教科書のような形（かっこで囲んだ行列・分数・上付き・下付き・根号）にして表示する。
+  // 画面に文字が入るたびに自動で変換するので、データは今までの書き方のままでよい。
+  // ======================================================================
+
+  // 分数の分子・分母に使える文字（英字・数字・ギリシャ文字・上付き／下付き文字など）
+  const MATH_TOKEN = /[A-Za-z0-9α-ωΑ-Ωπ∂√′″‴!⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿᵏᵗᵢⱼ₀₁₂₃₄₅₆₇₈₉₊₋ₙₖ]/;
+  const MATH_SUFFIX = /[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿᵏᵗ₀₁₂₃₄₅₆₇₈₉₊₋ₙₖᵢⱼ′]/; // かっこの後ろに付く上付き・下付き
+  const MATH_HINT = /[／/^_√]/;
+  const OPEN = { ")": "(", "|": "|" };
+
+  // s[end - 1] で終わる分子を探す。見つかれば開始位置、なければ -1
+  function fracStart(s, end) {
+    let i = end;
+    while (i > 0 && MATH_SUFFIX.test(s[i - 1]) && !/[A-Za-z0-9]/.test(s[i - 1])) i--;
+    if (i > 0 && (s[i - 1] === ")" || s[i - 1] === "|")) {
+      const close = s[i - 1];
+      let depth = 0;
+      let j = i - 1;
+      for (; j >= 0; j--) {
+        if (s[j] === close && close === ")") depth++;
+        else if (s[j] === OPEN[close] && close === ")") { depth--; if (depth === 0) break; }
+        else if (close === "|" && s[j] === "|" && j !== i - 1) break;
+      }
+      if (j < 0) return -1;
+      i = j;
+    }
+    while (i > 0 && MATH_TOKEN.test(s[i - 1])) i--;
+    return i < end ? i : -1;
+  }
+
+  // s[start] から始まる分母を探す。見つかれば終わりの位置（含まない）、なければ -1
+  function fracEnd(s, start) {
+    let i = start;
+    if (s[i] === "(" || s[i] === "|") {
+      const open = s[i];
+      let depth = 0;
+      for (; i < s.length; i++) {
+        if (open === "(" && s[i] === "(") depth++;
+        else if (open === "(" && s[i] === ")") { depth--; if (depth === 0) break; }
+        else if (open === "|" && s[i] === "|" && i !== start) break;
+      }
+      if (i >= s.length) return -1;
+      i++;
+      while (i < s.length && MATH_SUFFIX.test(s[i]) && !/[A-Za-z0-9]/.test(s[i])) i++;
+      // 分母のかっこの後ろに文字が続く（例：(4πε₀)r²）ときも分母に含める
+      while (i < s.length && MATH_TOKEN.test(s[i])) i++;
+      return i;
+    }
+    while (i < s.length && MATH_TOKEN.test(s[i])) i++;
+    return i > start ? i : -1;
+  }
+
+  const stripParens = (t) => {
+    if (!/^\(.*\)$/.test(t)) return t;
+    let depth = 0;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === "(") depth++;
+      else if (t[i] === ")") { depth--; if (depth === 0 && i < t.length - 1) return t; }
+    }
+    return t.slice(1, -1);
+  };
+  // 単位（N·m²/C² など）と略語（TCP/IP・CSMA/CD など）は分数にしない
+  const UNIT = /^(?:N|C|V|J|F|W|m|s|kg|A|K|Ω|Hz|Pa|mol|T|H)[²³⁴]?(?:·(?:N|C|V|J|F|W|m|s|kg|A|K|Ω)[²³⁴]?)*$/;
+  const isUnits = (num, den) => UNIT.test(num) && UNIT.test(den);
+  const isAcronyms = (num, den) => /^[A-Z]+$/.test(num) && /^[A-Z]/.test(den);
+
+  // x^(…) のかっこの中にある位置の一覧（この中の / は分数にしない）
+  function caretGroups(s) {
+    const ranges = [];
+    for (let i = s.indexOf("^("); i >= 0; i = s.indexOf("^(", i + 1)) {
+      let depth = 0;
+      for (let j = i + 1; j < s.length; j++) {
+        if (s[j] === "(") depth++;
+        else if (s[j] === ")" && --depth === 0) { ranges.push([i, j]); break; }
+      }
+    }
+    return ranges;
+  }
+
+  // 分数にしない場合：IPアドレス（10.0.0.0/8）・略語（TCP/IP）・パス（img/a.png）・単位（N/C）・
+  // 1/1,000 のような桁区切り・後ろに ^ が続くもの（1/2^n）
+  function fracOk(s, a, slash, b, lockEnd) {
+    const num = s.slice(a, slash);
+    const den = s.slice(slash + 1, b);
+    const before = s[a - 1] || "";
+    const after = s[b] || "";
+    if (/[\d.\/A-Za-z_^]/.test(before) || after === "/" || after === "^" || after === "_") return false;
+    if (lockEnd && b === s.length) return false; // 1/2^n の 1/2 の部分（後ろに上付きが続く）
+    if (/^[.,]$/.test(after) && /\d/.test(s[b + 1] || "")) return false;
+    if (/^[.]/.test(after) && /[A-Za-z]/.test(s[b + 1] || "")) return false; // a.png など
+    if (isUnits(num, stripParens(den)) || isAcronyms(num, den)) return false;
+    return true;
+  }
+
+  // 1行の文字列を、数式の部品（span）と文字に分けて返す
+  // lockEnd：文字列の最後で終わる分数を作らない（後ろに上付きが続くとき）
+  function mathNodes(s, allowFrac = true, lockEnd = false) {
+    // 行列：［a, b ／ c, d］
+    const m = s.match(/［([^［］]*／[^［］]*)］/);
+    if (m) {
+      const rows = m[1].split("／").map((r) => r.split(/[,，]/).map((c) => c.trim()));
+      const cols = Math.max(...rows.map((r) => r.length));
+      const grid = el("span", { class: "m-grid", style: `grid-template-columns: repeat(${cols}, auto)` },
+        rows.flatMap((r) => Array.from({ length: cols }, (_, i) => el("span", { class: "m-cell" }, mathNodes(r[i] || "")))));
+      return [...mathNodes(s.slice(0, m.index), allowFrac), el("span", { class: "m-matrix" }, grid), ...mathNodes(s.slice(m.index + m[0].length), allowFrac, lockEnd)];
+    }
+    // 分数：a/b
+    if (allowFrac) {
+      const groups = caretGroups(s);
+      for (let k = s.indexOf("/"); k >= 0; k = s.indexOf("/", k + 1)) {
+        if (groups.some(([x, y]) => x < k && k < y)) continue;
+        let a = fracStart(s, k);
+        let b = a < 0 ? -1 : fracEnd(s, k + 1);
+        if (a < 0 || b < 0 || !fracOk(s, a, k, b, lockEnd)) continue;
+        const frac = el("span", { class: "m-frac" }, [
+          el("span", { class: "m-num" }, mathNodes(stripParens(s.slice(a, k)))),
+          el("span", { class: "m-den" }, mathNodes(stripParens(s.slice(k + 1, b)))),
+        ]);
+        // (1/2)A のように分数だけを囲むかっこは、分数にすれば要らないので外す（(1/2)² などは残す）
+        if (s[a - 1] === "(" && s[b] === ")" && !/[\^⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿᵏ]/.test(s[b + 1] || "") && !/[A-Za-z0-9α-ω]/.test(s[a - 2] || "")) { a--; b++; }
+        return [...mathNodes(s.slice(0, a)), frac, ...mathNodes(s.slice(b), true, lockEnd)];
+      }
+    }
+    // 上付き：x^(…)、x^{…}、x^（…）、x^n
+    const sup = s.match(/\^(\((?:[^()]|\([^()]*\))*\)|\{[^{}]*\}|（[^（）]*）|[−-]?[A-Za-z0-9.α-ωπ]+)/);
+    if (sup && sup.index > 0) {
+      const inner = sup[1].replace(/^[({（](.*)[)}）]$/, "$1");
+      return [...mathNodes(s.slice(0, sup.index), allowFrac, true), el("sup", { class: "m-sup" }, mathNodes(inner, false)), ...mathNodes(s.slice(sup.index + sup[0].length), allowFrac, lockEnd)];
+    }
+    // 下付き：x_A、x_{…}
+    const sub = s.match(/(?<=[^\s_])_(\{(?:[^{}]|\{[^{}]*\})*\}|[A-Za-z0-9α-ω]+)/);
+    if (sub) {
+      const inner = sub[1].replace(/^\{(.*)\}$/, "$1");
+      return [...mathNodes(s.slice(0, sub.index), allowFrac, true), el("sub", { class: "m-sub" }, mathNodes(inner, false)), ...mathNodes(s.slice(sub.index + sub[0].length), allowFrac, lockEnd)];
+    }
+    // 根号：√(…)、√x
+    const root = s.match(/√(\((?:[^()]|\([^()]*\))*\)|[A-Za-z0-9.λπ]+)/);
+    if (root) {
+      const inner = root[1].replace(/^\((.*)\)$/, "$1");
+      return [...mathNodes(s.slice(0, root.index), allowFrac), el("span", { class: "m-root" }, ["√", el("span", { class: "m-radicand" }, mathNodes(inner, allowFrac))]), ...mathNodes(s.slice(root.index + root[0].length), allowFrac, lockEnd)];
+    }
+    return s ? [s] : [];
+  }
+
+  // テキストを数式の表示に変える。読み上げ用に元の文字も残す
+  function formatMathText(textNode) {
+    const s = textNode.nodeValue;
+    if (!MATH_HINT.test(s)) return;
+    const nodes = mathNodes(s);
+    if (nodes.length === 1 && typeof nodes[0] === "string") return;
+    const wrap = el("span", { class: "math" }, [
+      el("span", { class: "sr-only", text: s }),
+      el("span", { class: "math-view", "aria-hidden": "true" }, nodes),
+    ]);
+    textNode.replaceWith(wrap);
+  }
+
+  const MATH_SKIP = "input, textarea, select, option, script, style, .math, [contenteditable]";
+  function formatMathIn(root) {
+    if (root.nodeType === Node.TEXT_NODE) {
+      if (root.parentElement && !root.parentElement.closest(MATH_SKIP)) formatMathText(root);
+      return;
+    }
+    if (root.nodeType !== Node.ELEMENT_NODE || root.closest(MATH_SKIP)) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (MATH_HINT.test(n.nodeValue) && !n.parentElement.closest(MATH_SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    });
+    const list = [];
+    while (walker.nextNode()) list.push(walker.currentNode);
+    list.forEach(formatMathText);
+  }
+
+  // 画面に入った文字を自動で変換する
+  new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.type === "characterData") formatMathIn(r.target);
+      else r.addedNodes.forEach(formatMathIn);
+    }
+  }).observe(app, { childList: true, subtree: true, characterData: true });
+
+
   // ---------- データ ----------
 
   // 問題に用語と識別キーを持たせる。キーは問題文なので、並び替えてもタグが外れない
@@ -2470,7 +2654,7 @@
       details.addEventListener("toggle", () => {
         if (!details.open || details.dataset.built) return;
         details.dataset.built = "1";
-        details.append(
+        details.append(...[
           term.aliases && term.aliases.length ? el("p", { class: "field-hint", text: `別名・関連：${term.aliases.join("、")}` }) : null,
           term.explanation ? el("p", { class: "glossary-explain", text: term.explanation }) : null,
           el("span", { class: "field-label", text: "この用語のタグ" }),
@@ -2482,7 +2666,7 @@
                 onclick: () => go(settingsScreen, { title: term.name, items: term.items, term }),
               })
             : null
-        );
+        ].filter(Boolean));
       });
       const row = el("div", { class: `glossary-item${isLearned(term) ? " is-learned" : ""}` }, [
         el("div", { class: "glossary-main" }, [
