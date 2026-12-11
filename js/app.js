@@ -955,6 +955,38 @@
     ]);
   }
 
+  // ---------- 問題文をテキストでコピー（試験リポジトリと同じ形） ----------
+  // 問番号・問題文・選択肢（画面に表示している順の ア〜エ）を、そのまま貼り付けられる文にする
+  function questionPlain(q, no, order) {
+    const ord = order || q.choices.map((_, i) => i);
+    return [
+      `問${no}`,
+      String(q.question).trim(),
+      "",
+      ...ord.map((orig, i) => `${MARKS[i]}. ${q.choices[orig]}`),
+    ].join("\n");
+  }
+  function copyText(text, msgEl) {
+    const done = () => { msgEl.textContent = "コピーしました"; setTimeout(() => { msgEl.textContent = ""; }, 2000); };
+    const fallback = () => { // クリップボード API が使えないとき
+      const ta = el("textarea", { style: "position:fixed;opacity:0" });
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); done(); } catch (e) { msgEl.textContent = "コピーできませんでした"; }
+      ta.remove();
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  }
+  function copyQuestionButton(q, no, order) {
+    const msg = el("span", { class: "copyq-msg", "aria-live": "polite" });
+    return el("span", { class: "copyq" }, [
+      el("button", { type: "button", class: "small-btn", text: "問題文をコピー", onclick: () => copyText(questionPlain(q, no, order), msg) }),
+      msg,
+    ]);
+  }
+
   // 選択肢。○ ア 選択肢の文 の形で表示する
   function choiceButton(i, text, onclick) {
     return el("button", { class: "choice", type: "button", onclick }, [
@@ -1330,7 +1362,7 @@
           timeLabel,
         ],
         body: [
-          levelBadge(q),
+          el("div", { class: "q-meta" }, [levelBadge(q), copyQuestionButton(q, index + 1, s.order)]),
           el("p", { class: "question-text", text: q.question }),
           el("div", { class: "choices" }, choiceBtns),
           tagEditor(q),
@@ -1458,7 +1490,7 @@
         ],
         body: [
           settings.timeLimit ? el("div", { class: "timer" }, [timerBar]) : null,
-          levelBadge(q),
+          el("div", { class: "q-meta" }, [levelBadge(q), copyQuestionButton(q, index + 1, order)]),
           el("p", { class: "question-text", text: q.question }),
           el("div", { class: "choices" }, choiceBtns),
           tagEditor(q),
