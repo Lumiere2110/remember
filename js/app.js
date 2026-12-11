@@ -181,6 +181,8 @@
   const LEARNED_KEY = "remember.learned";
   const learned = new Set(loadJSON(LEARNED_KEY, []));
   const isLearned = (term) => learned.has(term.name);
+  // 用語の一覧では、覚えた用語を下にまとめる（それぞれの中の並びはそのまま）
+  const learnedLast = (terms) => [...terms.filter((t) => !isLearned(t)), ...terms.filter(isLearned)];
   function toggleLearned(term) {
     if (learned.has(term.name)) learned.delete(term.name);
     else learned.add(term.name);
@@ -434,7 +436,7 @@
   }
 
   // 用語を選ぶ一覧の1行。右の「覚えた」ボタンで、その場で覚えた用語にできる。
-  // onLearnedChange：「覚えた用語を隠す／だけ」で絞っているときに一覧を作り直すための関数
+  // onLearnedChange：一覧を作り直す関数。覚えた用語を下へ移したり、「覚えた用語を隠す／だけ」の絞り込みに反映したりする
   function termItem(term, showPath, onLearnedChange) {
     const n = term.items.length;
     const label = el("span", { class: "term-label" }, [
@@ -458,7 +460,7 @@
     }
     learnedBtn.addEventListener("click", () => {
       toggleLearned(term);
-      if (termView.show !== "all" && onLearnedChange) onLearnedChange();
+      if (onLearnedChange) onLearnedChange();
       else paint();
     });
     paint();
@@ -477,7 +479,7 @@
         setChildren(results, genreSection(), tagSection());
         return;
       }
-      const hits = TERMS.filter((t) => (!q || termSearchText(t).includes(q)) && termVisible(t));
+      const hits = learnedLast(TERMS.filter((t) => (!q || termSearchText(t).includes(q)) && termVisible(t)));
       results.replaceChildren(
         el("h2", { text: q ? "検索結果" : "表示する用語" }),
         el("p", { class: "lead", text: `${q ? `「${searchQuery.trim()}」に一致する` : "条件に合う"}用語：${hits.length}件（${termViewSummary()}）` }),
@@ -736,7 +738,7 @@
     let query = "";
     function render() {
       const q = query.trim().toLowerCase();
-      const terms = category.terms.filter((t) => (!q || termSearchText(t).includes(q)) && termVisible(t));
+      const terms = learnedLast(category.terms.filter((t) => (!q || termSearchText(t).includes(q)) && termVisible(t)));
       setChildren(listArea,
         el("p", { class: "lead", text: `${genre.name} ／ 用語を選んでください。${terms.length} / ${category.terms.length}語を表示中` }),
         terms.length
@@ -2542,15 +2544,8 @@
         "aria-pressed": isLearned(term) ? "true" : "false",
         onclick: () => {
           toggleLearned(term);
-          // 「覚えた用語を隠す」「覚えた用語だけ」のときは、一覧から外れる
-          if (termView.show !== "all") renderList();
-          else {
-            learnedBtn.classList.toggle("on", isLearned(term));
-            learnedBtn.textContent = isLearned(term) ? "✓ 覚えた" : "覚えた";
-            learnedBtn.setAttribute("aria-pressed", isLearned(term) ? "true" : "false");
-            row.classList.toggle("is-learned", isLearned(term));
-            renderCount();
-          }
+          // 一覧を作り直して、覚えた用語を下へ移す（「覚えた用語を隠す」「覚えた用語だけ」のときは一覧から外れる）
+          renderList();
         },
       });
       const details = el("details", { class: "glossary-detail" }, [
@@ -2598,7 +2593,7 @@
       setChildren(listArea,
         countLine,
         terms.length
-          ? el("div", { class: "glossary-list" }, terms.map(termRow))
+          ? el("div", { class: "glossary-list" }, learnedLast(terms).map(termRow))
           : el("div", { class: "empty", text: "条件に合う用語がありません。" })
       );
     }
