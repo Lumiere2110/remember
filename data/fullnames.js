@@ -61,6 +61,14 @@ window.TERM_FULL_NAMES = {
   "DNSキャッシュポイズニング": "DNS：Domain Name System",
   "SEOポイズニング": "SEO：Search Engine Optimization",
   "SQLインジェクション": "SQL：Structured Query Language",
+  CASB: "Cloud Access Security Broker",
+  MDM: "Mobile Device Management",
+  RASP: "Runtime Application Self-Protection",
+  SBOM: "Software Bill of Materials",
+  SIEM: "Security Information and Event Management",
+  APT: "Advanced Persistent Threat",
+  EDR: "Endpoint Detection and Response",
+  UTM: "Unified Threat Management",
 
   // データベース
   SQL: "Structured Query Language",
@@ -82,6 +90,7 @@ window.TERM_FULL_NAMES = {
   SLA: "Service Level Agreement",
   BCP: "Business Continuity Plan",
   "RACIチャート": "Responsible・Accountable・Consulted・Informed",
+  SLCP: "Software Life Cycle Process",
 
   // 戦略・企業活動
   MOT: "Management of Technology",
